@@ -27,6 +27,7 @@
     "db:seed": "prisma db seed",
     "db:test:setup": "node scripts/setup-test-db.mjs",
     "db:migration": "node scripts/migrate-postgresql.mjs",
+    "test:upgrade": "node --test scripts/catalog-upgrade.test.mjs",
     "test:migration": "node --test scripts/migration-test.mjs",
     "db:backup": "node scripts/postgres-backup.mjs",
     "test:backup": "node --test scripts/postgres-backup.test.mjs",

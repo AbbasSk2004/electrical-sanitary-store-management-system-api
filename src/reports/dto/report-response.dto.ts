@@ -26,6 +26,8 @@ export interface DailySeriesPoint {
   date: string;
   sales: string;
   purchases: string;
+  netSales: string;
+  netPurchases: string;
   expenses: string;
 }
 
@@ -56,6 +58,9 @@ export interface ProfitReport {
   saleCount: number;
   returnCount: number;
   unitsSold: number;
+  grossUnitsSold: number;
+  unitsReturned: number;
+  averageSaleValue: string;
   /** `grossProfit / netSales` is meaningless without sales; the UI hides the chart. */
   hasSales: boolean;
 }
@@ -68,6 +73,7 @@ export interface SalesReport {
   salesReturns: string;
   netSales: string;
   unitsSold: number;
+  grossUnitsSold: number;
   unitsReturned: number;
   cogs: string;
   grossProfit: string;
@@ -98,7 +104,7 @@ export interface PurchaseReport {
     unitsPurchased: number;
     total: string;
   }>;
-  daily: Array<{ date: string; purchases: string }>;
+  daily: Array<{ date: string; purchases: string; returns: string }>;
 }
 
 export interface InventoryReport {
@@ -174,6 +180,10 @@ export interface DashboardReport {
   cards: {
     sales: string;
     purchases: string;
+    salesReturns: string;
+    purchaseReturns: string;
+    netSales: string;
+    netPurchases: string;
     expenses: string;
     cogs: string;
     grossProfit: string;

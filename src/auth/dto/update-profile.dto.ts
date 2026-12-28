@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 import { normalizeUsername } from '../username.util';
+import { v } from '../../common/i18n/message.helper';
 
 /**
  * An empty string from a form means "this field was left alone", not "set it to
@@ -36,9 +37,9 @@ export class UpdateProfileDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? normalizeUsername(value) : value,
   )
-  @IsString({ message: 'اسم المستخدم يجب أن يكون نصاً' })
-  @IsNotEmpty({ message: 'اسم المستخدم مطلوب' })
-  @MaxLength(60, { message: 'اسم المستخدم طويل جداً (الحد 60 حرف)' })
+  @IsString({ message: v('validation.usernameMustBeString') })
+  @IsNotEmpty({ message: v('validation.usernameRequired') })
+  @MaxLength(60, { message: v('validation.usernameTooLong') })
   username?: string;
 
   /**
@@ -50,14 +51,14 @@ export class UpdateProfileDto {
    */
   @IsOptional()
   @Transform(emptyToUndefined)
-  @IsString({ message: 'كلمة المرور الحالية يجب أن تكون نصاً' })
-  @MaxLength(128, { message: 'كلمة المرور طويلة جداً (الحد 128 حرف)' })
+  @IsString({ message: v('validation.currentPasswordMustBeString') })
+  @MaxLength(128, { message: v('validation.passwordTooLong') })
   currentPassword?: string;
 
   @IsOptional()
   @Transform(emptyToUndefined)
-  @IsString({ message: 'كلمة المرور الجديدة يجب أن تكون نصاً' })
-  @MinLength(8, { message: 'كلمة المرور الجديدة قصيرة جداً (الحد الأدنى 8 أحرف)' })
-  @MaxLength(128, { message: 'كلمة المرور الجديدة طويلة جداً (الحد 128 حرف)' })
+  @IsString({ message: v('validation.newPasswordMustBeString') })
+  @MinLength(8, { message: v('validation.newPasswordTooShort') })
+  @MaxLength(128, { message: v('validation.newPasswordTooLong') })
   newPassword?: string;
 }

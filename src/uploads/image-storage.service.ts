@@ -1,6 +1,7 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
+import { msg } from '../common/i18n/message.helper';
 
 /** What the caller gets back after a successful upload. */
 export interface StoredImage {
@@ -111,7 +112,7 @@ export class ImageStorageService {
         // Abort the request instead of only giving up on the promise: an
         // abandoned socket is exactly the resource this timeout exists to free.
         stream.destroy(new Error('Cloudinary upload exceeded its time budget'));
-        finish(() => reject(new Error('انتهت مهلة رفع الصورة (10 ثوانٍ). حاول مرة أخرى.')));
+        finish(() => reject(new Error(msg('uploads.timeout'))));
       }, UPLOAD_TIMEOUT_MS);
 
       stream.end(buffer);

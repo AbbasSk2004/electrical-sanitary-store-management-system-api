@@ -155,6 +155,7 @@ describe('Security boundary (e2e)', () => {
       '/api/admin/suppliers',
       '/api/admin/inventory',
       '/api/admin/inventory/movements',
+      '/api/admin/inventory/reconciliation',
       '/api/admin/inventory/summary',
       '/api/admin/purchases',
       '/api/admin/sales',

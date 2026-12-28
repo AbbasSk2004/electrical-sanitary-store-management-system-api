@@ -64,7 +64,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       try {
         await this.$connect();
         await this.$queryRaw`SELECT 1`;
-        return;
+        break;
       } catch (error) {
         if (attempt === PrismaService.CONNECT_ATTEMPTS) {
           this.logger.error(
@@ -81,6 +81,32 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
         await new Promise((resolve) => setTimeout(resolve, PrismaService.CONNECT_RETRY_DELAY_MS));
       }
+    }
+    // Render can start a build as soon as CI passes. A reachable database can
+    // still have the previous schema. Fail before listening, without running
+    // migrations or adding catalog lookups to the recurring health probe.
+    const [schema] = await this.$queryRaw<Array<{ ready: boolean }>>`
+      SELECT current_setting('server_version_num')::int >= 180000
+        AND (SELECT count(*) = 14 FROM information_schema.columns
+             WHERE table_schema = 'public' AND (table_name, column_name) IN (
+               ('products', 'name_ar'), ('products', 'description_ar'), ('products', 'unit_ar'),
+               ('categories', 'name_ar'), ('categories', 'description_ar'), ('suppliers', 'name_ar'),
+               ('expenses', 'description_ar'), ('expense_categories', 'name_ar'),
+               ('stock_movements', 'actor_admin_id'), ('stock_requests', 'admin_id'),
+               ('stock_requests', 'key'), ('stock_requests', 'payload_hash'),
+               ('stock_requests', 'response'), ('stock_requests', 'created_at')
+             ))
+        AND EXISTS (SELECT FROM pg_constraint WHERE conrelid = to_regclass('public.products')
+                    AND conname = 'products_stock_nonnegative' AND contype = 'c' AND convalidated)
+        AND EXISTS (SELECT FROM pg_constraint WHERE conrelid = to_regclass('public.stock_requests')
+                    AND conname = 'stock_requests_pkey' AND contype = 'p')
+        AS ready
+    `;
+    if (!schema?.ready) {
+      throw new Error(
+        'Store schema is missing required PostgreSQL 18 catalog or inventory safeguards. ' +
+          'Check migration status and the release guide before starting this API.',
+      );
     }
   }
 

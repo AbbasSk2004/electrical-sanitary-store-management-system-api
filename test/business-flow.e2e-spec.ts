@@ -287,8 +287,7 @@ describe('Business flow (e2e)', () => {
       });
 
       expect(response.status).toBe(409);
-      expect(response.body.message).toMatch(/stock|المتوفر/i);
-      expect(response.body.message).toMatch(/195/);
+      expect(response.body.message).toMatch(/Available: 195/);
 
       const after = await session.agent.get(`/api/admin/inventory/${productId}`);
       expect(after.body.data.stockQuantity).toBe(before.body.data.stockQuantity);
@@ -638,7 +637,7 @@ describe('Business flow (e2e)', () => {
       const response = await write(session, 'delete', `/api/admin/products/${productId}`);
 
       expect(response.status).toBe(409);
-      expect(response.body.message).toMatch(/Deactivate|عطّل/i);
+      expect(response.body.message).toMatch(/Deactivate it instead/i);
     });
 
     it('hides a deactivated product from the storefront and blocks selling it', async () => {
@@ -661,7 +660,7 @@ describe('Business flow (e2e)', () => {
       expect(sale.status).toBe(409);
     });
 
-    it('allows deleting a product that was never bought or sold', async () => {
+    it('preserves a product with opening stock even without purchases or sales', async () => {
       const created = await write(session, 'post', '/api/admin/products').send({
         name: `E2E Disposable ${harness.unique}`,
         categoryId,
@@ -676,13 +675,23 @@ describe('Business flow (e2e)', () => {
         `/api/admin/products/${created.body.data.id}`,
       );
 
-      expect(response.status).toBe(200);
-
-      // Its stock movements go with it; nothing else referenced the row.
+      expect(response.status).toBe(409);
       const movements = await harness.prisma.stockMovement.count({
         where: { productId: created.body.data.id },
       });
-      expect(movements).toBe(0);
+      expect(movements).toBe(1);
+    });
+
+    it('still allows deleting an unused catalogue entry', async () => {
+      const created = await write(session, 'post', '/api/admin/products')
+        .send({
+          name: `E2E Unused ${harness.unique}`,
+          categoryId,
+          costPrice: '1.00',
+          sellingPrice: '2.00',
+        })
+        .expect(201);
+      await write(session, 'delete', `/api/admin/products/${created.body.data.id}`).expect(200);
     });
 
     it('refuses to delete a supplier that has purchases', async () => {

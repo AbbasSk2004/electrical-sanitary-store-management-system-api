@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
 
 import { normalizeUsername } from '../username.util';
+import { v } from '../../common/i18n/message.helper';
 
 /**
  * Login input.
@@ -17,14 +18,14 @@ export class LoginDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? normalizeUsername(value) : value,
   )
-  @IsString({ message: 'اسم المستخدم يجب أن يكون نصاً' })
-  @IsNotEmpty({ message: 'اسم المستخدم مطلوب' })
-  @MaxLength(60, { message: 'اسم المستخدم طويل جداً (الحد 60 حرف)' })
+  @IsString({ message: v('validation.usernameMustBeString') })
+  @IsNotEmpty({ message: v('validation.usernameRequired') })
+  @MaxLength(60, { message: v('validation.usernameTooLong') })
   username!: string;
 
-  @IsString({ message: 'كلمة المرور يجب أن تكون نصاً' })
-  @IsNotEmpty({ message: 'كلمة المرور مطلوبة' })
-  @MinLength(1, { message: 'كلمة المرور مطلوبة' })
-  @MaxLength(128, { message: 'كلمة المرور طويلة جداً (الحد 128 حرف)' })
+  @IsString({ message: v('validation.passwordMustBeString') })
+  @IsNotEmpty({ message: v('validation.passwordRequired') })
+  @MinLength(1, { message: v('validation.passwordRequired') })
+  @MaxLength(128, { message: v('validation.passwordTooLong') })
   password!: string;
 }

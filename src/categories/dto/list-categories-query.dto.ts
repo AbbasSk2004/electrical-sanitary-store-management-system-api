@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
+import { v } from '../../common/i18n/message.helper';
 
 export class ListCategoriesQueryDto extends PaginationQueryDto {
   /** Case-insensitive match on name or slug. */
@@ -18,6 +19,6 @@ export class ListCategoriesQueryDto extends PaginationQueryDto {
     if (value === 'false') return false;
     return value;
   })
-  @IsBoolean({ message: 'حالة التفعيل يجب أن تكون صحيحاً أو خاطئاً' })
+  @IsBoolean({ message: v('validation.isActiveBoolean') })
   isActive?: boolean;
 }

@@ -1,8 +1,9 @@
+import { StockWrite, type StockWriteContext } from './stock-write';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
-import { PaginatedResult } from '../common/dto/pagination.dto';
+import { PaginatedResult, PaginationQueryDto } from '../common/dto/pagination.dto';
 import { CreateAdjustmentDto } from './dto/create-adjustment.dto';
 import {
   AdjustmentResult,
@@ -53,8 +54,18 @@ export class InventoryController {
   @Post('adjustments')
   @ResponseMessage('Stock adjusted successfully')
   @ApiOperation({ summary: 'Record a physical count and adjust stock to match it' })
-  createAdjustment(@Body() dto: CreateAdjustmentDto): Promise<AdjustmentResult> {
-    return this.inventory.createAdjustment(dto);
+  createAdjustment(
+    @Body() dto: CreateAdjustmentDto,
+    @StockWrite() context: StockWriteContext,
+  ): Promise<AdjustmentResult> {
+    return this.inventory.createAdjustment(dto, context);
+  }
+
+  @Get('reconciliation')
+  @ResponseMessage('Stock reconciliation loaded')
+  @ApiOperation({ summary: 'Report stock differences without changing inventory' })
+  reconcile(@Query() query: PaginationQueryDto) {
+    return this.inventory.reconcile(query);
   }
 
   @Get(':productId')

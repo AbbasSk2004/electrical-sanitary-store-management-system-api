@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
 
 import { IsCloudinaryPublicId, IsImageUrl } from '../../common/validators/image.decorator';
+import { v } from '../../common/i18n/message.helper';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -20,20 +21,41 @@ export class UpdateSettingsDto {
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(120, { message: 'اسم المتجر طويل جداً (الحد 120 حرف)' })
+  @MaxLength(120, { message: v('validation.storeNameTooLong') })
   storeName?: string;
 
+  /** Arabic translation of `storeName`; an empty string clears it. */
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(160, { message: 'الشعار المختصر طويل جداً (الحد 160 حرف)' })
-  tagline?: string;
+  @MaxLength(120, { message: v('validation.storeNameTooLong') })
+  storeNameAr?: string;
 
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(2000, { message: 'الوصف طويل جداً (الحد 2000 حرف)' })
+  @MaxLength(160, { message: v('validation.taglineTooLong') })
+  tagline?: string;
+
+  /** Arabic translation of `tagline`; an empty string clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(160, { message: v('validation.taglineTooLong') })
+  taglineAr?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(2000, { message: v('validation.descriptionTooLong2000') })
   description?: string;
+
+  /** Arabic translation of `description`; an empty string clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(2000, { message: v('validation.descriptionTooLong2000') })
+  descriptionAr?: string;
 
   @IsOptional()
   @Transform(trim)
@@ -65,44 +87,58 @@ export class UpdateSettingsDto {
   @Transform(trim)
   @IsString()
   @Matches(/^$|^\d{7,15}$/, {
-    message: 'رقم واتساب يجب أن يتكون من 7 إلى 15 رقماً مع رمز الدولة، مثل 96170123456 (أرقام فقط)',
+    message: v('validation.whatsappFormat'),
   })
   whatsappNumber?: string;
 
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(30, { message: 'الهاتف طويل جداً (الحد 30 حرف)' })
+  @MaxLength(30, { message: v('validation.phoneTooLong') })
   phone?: string;
 
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(160, { message: 'البريد الإلكتروني طويل جداً (الحد 160 حرف)' })
+  @MaxLength(160, { message: v('validation.emailTooLong') })
   email?: string;
 
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(300, { message: 'العنوان طويل جداً (الحد 300 حرف)' })
+  @MaxLength(300, { message: v('validation.addressTooLong') })
   address?: string;
 
+  /** Arabic translation of `address`; an empty string clears it. */
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(200, { message: 'ساعات العمل طويلة جداً (الحد 200 حرف)' })
-  openingHours?: string;
+  @MaxLength(300, { message: v('validation.addressTooLong') })
+  addressAr?: string;
 
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @Matches(/^$|^[A-Z]{3}$/, { message: 'رمز العملة يجب أن يكون مكوناً من 3 أحرف، مثل USD' })
+  @MaxLength(200, { message: v('validation.openingHoursTooLong') })
+  openingHours?: string;
+
+  /** Arabic translation of `openingHours`; an empty string clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200, { message: v('validation.openingHoursTooLong') })
+  openingHoursAr?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @Matches(/^$|^[A-Z]{3}$/, { message: v('validation.currencyCodeFormat') })
   currencyCode?: string;
 
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(5, { message: 'رمز العملة المكتوب طويل جداً (الحد 5 حرف)' })
+  @MaxLength(5, { message: v('validation.currencySymbolTooLong') })
   currencySymbol?: string;
 
   @IsOptional()
@@ -121,7 +157,7 @@ export class UpdateSettingsDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
   )
-  @IsInt({ message: 'يجب أن يكون حد إعادة الطلب الافتراضي عدداً صحيحاً' })
-  @Min(0, { message: 'الحد الأدنى لحد إعادة الطلب الافتراضي صفر' })
+  @IsInt({ message: v('validation.defaultMinimumStockInt') })
+  @Min(0, { message: v('validation.defaultMinimumStockMin') })
   defaultMinimumStock?: number;
 }

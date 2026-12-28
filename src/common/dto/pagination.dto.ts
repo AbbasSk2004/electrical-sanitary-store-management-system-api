@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
 
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../constants/stock.constants';
+import { v } from '../i18n/message.helper';
 
 /**
  * Shared pagination query parameters.
@@ -13,15 +14,15 @@ import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../constants/stock.constants';
 export class PaginationQueryDto {
   @IsOptional()
   @Type(() => Number)
-  @IsInt({ message: 'يجب أن يكون رقم الصفحة عدداً صحيحاً' })
-  @Min(1, { message: 'يجب أن يكون رقم الصفحة 1 على الأقل' })
+  @IsInt({ message: v('validation.pageInt') })
+  @Min(1, { message: v('validation.pageMin') })
   page: number = 1;
 
   @IsOptional()
   @Type(() => Number)
-  @IsInt({ message: 'يجب أن يكون عدد العناصر في الصفحة عدداً صحيحاً' })
-  @Min(1, { message: 'يجب أن يكون عدد العناصر في الصفحة 1 على الأقل' })
-  @Max(MAX_PAGE_SIZE, { message: `عدد العناصر في الصفحة لا يتجاوز ${MAX_PAGE_SIZE}` })
+  @IsInt({ message: v('validation.pageSizeInt') })
+  @Min(1, { message: v('validation.pageSizeMin') })
+  @Max(MAX_PAGE_SIZE, { message: v('validation.pageSizeMax', { max: MAX_PAGE_SIZE }) })
   pageSize: number = DEFAULT_PAGE_SIZE;
 }
 

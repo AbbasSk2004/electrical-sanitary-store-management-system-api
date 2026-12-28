@@ -3,6 +3,7 @@ import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-
 
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { STOCK_STATUSES, StockStatusValue } from '../../common/utils/stock-status.util';
+import { v } from '../../common/i18n/message.helper';
 
 export class ListStockQueryDto extends PaginationQueryDto {
   /** Matches product name, SKU or brand. */
@@ -13,12 +14,12 @@ export class ListStockQueryDto extends PaginationQueryDto {
   search?: string;
 
   @IsOptional()
-  @IsUUID('4', { message: 'التصنيف غير صالح' })
+  @IsUUID('4', { message: v('validation.categoryInvalid') })
   categoryId?: string;
 
   @IsOptional()
   @IsIn(STOCK_STATUSES, {
-    message: `حالة المخزون يجب أن تكون أحد القيم: ${STOCK_STATUSES.join(', ')}`,
+    message: v('validation.stockStatusEnum', { values: STOCK_STATUSES.join(', ') }),
   })
   stockStatus?: StockStatusValue;
 

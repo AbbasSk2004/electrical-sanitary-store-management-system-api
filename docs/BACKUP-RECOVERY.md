@@ -1,8 +1,18 @@
 # PostgreSQL backup and recovery
 
-**Completed:** PostgreSQL-native backup and safe restore tooling are implemented locally.
-**Needs Manual Configuration:** Aiven access, a backup URL and CA certificate, existing B2 access, and the encryption passphrase must be supplied privately.
-**Pending Production Approval:** Publishing/enabling workflows, changing production settings, and database cutover.
+The Store uses Aiven PostgreSQL 18.7. The owner confirms that GitHub Actions
+already backs it up to Backblaze B2. Preserve the current workflow, secrets
+and retention. Confirm the latest successful run and restore evidence before
+a release. This document records the process without certifying a new remote run.
+
+For the [inventory release](STORE-RELEASE.md), the owner elected to rely on
+existing Backblaze backups. The earlier local archive and restore evidence
+were checked. No fresh production backup or independent B2 restore was made
+for the stock migration. Keep the pre-bilingual archive and reports private.
+Restoring that older archive alone would lose the name updates and later writes.
+Future recovery checks must include the new `stock_requests` table and
+`stock_movements.actor_admin_id` in restore comparisons. Replay responses
+can contain sensitive document details.
 
 The MySQL source and all historical MySQL backups must remain intact until the owner approves retirement. The old `scripts/migrate-to-aiven.mjs` importer is disabled because it dropped nonempty targets. Old MySQL `.sql.gz.gpg` files require MySQL/MariaDB restore tools; PostgreSQL cannot restore them.
 
@@ -21,7 +31,7 @@ Archive creation and `pg_restore --list` alone leave the backup in **Needs Resto
 
 Sequences are not MVCC transactional. Concurrent writes can advance a sequence between fingerprinting and dumping; such a backup will fail the exact restore comparison and must be retried during a quiet period or maintenance window. The process does not certify a mismatched backup. Matching PostgreSQL major versions and compatible ICU collation versions are required; collation/version differences surface for review rather than being silently accepted.
 
-The checked Aiven source and local Windows recovery server both report `153.128` for the custom `mysql_unicode_ci` collation, including the source's actual library version. ICU package numbers differ from PostgreSQL collation version strings: Debian Trixie's ICU 76.1 and the local ICU 77.1 both use UCA 16 root data, which yields `153.128`. The explicit `postgres:18-trixie` recovery image is therefore retained. Ubuntu 26.04 and Alpine 3.24 package ICU 78 with UCA 17 data; upgrading to those would change the root collation version. Before activation, verify the image at runtime and require a successful exact restore. Package metadata is supporting evidence, not a completed CI recovery drill.
+The checked Aiven source and local Windows recovery server both report `153.128` for the custom `mysql_unicode_ci` collation, including the source's actual library version. ICU package numbers differ from PostgreSQL collation version strings: Debian Trixie's ICU 76.1 and the local ICU 77.1 both use UCA 16 root data, which yields `153.128`. The explicit `postgres:18-trixie` recovery image is therefore retained. Ubuntu 26.04 and Alpine 3.24 package ICU 78 with UCA 17 data; upgrading to those would change the root collation version. Check the actual runtime collation after image updates and require a successful exact restore.
 
 Use this read-only query on the source and restored database when reviewing collation compatibility:
 
@@ -36,17 +46,11 @@ WHERE collname = 'mysql_unicode_ci';
 
 ## Local commands
 
-Install PostgreSQL 18 client tools and the backend's existing dependencies. Set `PG_BIN_DIR` when the tools are not on PATH. The CLI never loads `.env` automatically and accepts connection credentials only through environment variables.
-
-```powershell
-# Populate these variables privately from your approved credential source.
-# Do not paste real URLs/passwords into tracked files, screenshots, or logs.
-$env:PG_BIN_DIR = 'C:\path\to\PostgreSQL\18\bin'
-$env:PG_BACKUP_DATABASE_URL = '<postgresql URL supplied privately>'
-$env:DATABASE_SSL_CA_FILE = 'C:\private\aiven-ca.pem'
-
-node scripts/postgres-backup.mjs backup
-```
+Install PostgreSQL 18 client tools and the backend dependencies. The CLI reads
+`PG_BACKUP_DATABASE_URL` from a private process environment. Specify
+`PG_BIN_DIR` if the tools are outside the search path. For an authorized
+backup, use `node scripts/postgres-backup.mjs backup`. The CLI does not
+automatically load the application environment.
 
 The default directory is `backend/backups/`, excluded from Git. A custom destination can be selected with `--file`; the filename must be new. Partial files and a credential-free failure report are preserved if a backup fails. Local archives are plaintext: restrict directory access to the owner and encrypt them before external storage. On Windows, confirm the directory's NTFS ACL permits only intended users; POSIX file modes alone do not establish Windows ACL protection.
 
@@ -56,7 +60,10 @@ Inspect the checksum and archive before recovery:
 node scripts/postgres-backup.mjs inspect --file 'backups\postgres_TIMESTAMP.dump'
 ```
 
-For remote Aiven connections, use `postgresql://.../store_db?sslmode=verify-full` and set `DATABASE_SSL_CA_FILE` to the CA certificate downloaded from the approved Aiven service. URL credentials must be percent-encoded. This CLI accepts only the `sslmode` URL query parameter and uses a single verification connection plus a single dump connection. Keep those two connections inside the Free plan's global 20-connection budget.
+For remote Aiven connections, require full TLS certificate and hostname
+verification and supply the approved CA through `DATABASE_SSL_CA_FILE`.
+The CLI accepts only the TLS mode URL option. Reserve one verification
+connection and another for the native dump.
 
 The API runtime additionally supports `DATABASE_SSL_CA_PEM` as a multiline environment value. Native backup/restore and Prisma migration commands remain file-based; they do not consume this inline runtime setting.
 
@@ -68,7 +75,6 @@ The API runtime additionally supports `DATABASE_SSL_CA_PEM` as a multiline envir
 4. Run the verifier:
 
 ```powershell
-$env:RESTORE_TEST_DATABASE_URL = '<local PostgreSQL URL for accounting_restore_test>'
 node scripts/postgres-backup.mjs verify-restore --file 'backups\postgres_TIMESTAMP.dump'
 ```
 
@@ -80,9 +86,15 @@ Only restore archives from trusted sources. A PostgreSQL archive may contain exe
 
 ## Existing scheduled destination and retention
 
-The prepared `.github/workflows/db-backup.yml` preserves the daily **02:00 UTC** schedule and existing B2 bucket and encryption passphrase. The runner is pinned to `ubuntu-24.04`, with `postgres:18-trixie` for recovery and a PostgreSQL 18 native client. It creates the archive, verifies a complete restore into a disposable PostgreSQL service on the GitHub runner, packages the archive/checksum/manifest/recovery evidence, encrypts it with GPG AES-256, and uploads it to `backups/postgresql/`. An additional SHA-256 checksum of the encrypted file is uploaded alongside it. It keeps the two newest PostgreSQL archives and their outer checksums. The historical MySQL `backups/db_backup_*.sql.gz.gpg` prefix is never pruned by this workflow.
+The existing [GitHub Actions workflow](../.github/workflows/db-backup.yml)
+is scheduled daily at **02:00 UTC**. It uses the PostgreSQL 18 client and an
+isolated `postgres:18-trixie` recovery service. It restores the complete archive,
+packages the dump, checksum, manifest and recovery evidence, encrypts the bundle
+with GPG AES-256 and uploads it and an outer checksum to Backblaze B2. Retention
+keeps the two newest PostgreSQL bundles and checksums in `backups/postgresql/`.
+The historical MySQL archive prefix is excluded from that pruning.
 
-Required existing/new GitHub configuration:
+Preserve the following existing GitHub configuration.
 
 | Setting | Purpose |
 | --- | --- |
@@ -90,9 +102,12 @@ Required existing/new GitHub configuration:
 | Secret `POSTGRES_CA_PEM` | Aiven CA certificate contents |
 | Secret `BACKUP_ENCRYPTION_PASSPHRASE` | Existing GPG encryption passphrase; keep a recoverable copy outside the database |
 | Secrets `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY`, `B2_BUCKET_NAME` | Existing B2 destination credentials; key must cover the PostgreSQL prefix and authorized retention deletion |
-| Repository variable `POSTGRES_BACKUPS_ENABLED` | Leave unset/false until approved activation, then set `true` |
+| Repository variable `POSTGRES_BACKUPS_ENABLED` | Controls the scheduled PostgreSQL job. A skipped job does not produce a backup. |
 
-The keepawake workflow uses the same PostgreSQL URL and CA. Scheduled GitHub execution is best effort and can run hours apart despite the cron expression; its roughly 1,440 runner minutes/month plus backup install/restore time and other workflows must stay within the account's existing free allowance. No paid scheduler or storage plan is configured here. Check existing B2 quota, version/lifecycle behavior, bucket privacy, and allowed operations before activation. Two daily backups limit the recovery history to approximately two days; the implementation preserves the existing retention policy.
+GitHub scheduling is best effort. Verify run timestamps and off-site objects
+regularly, including after upgrades. Two archives provide a short recovery
+window. Protect a separate recovery point for each approved schema change.
+The database keepawake workflow is independent of archive verification.
 
 ### Powered-off Aiven Free service
 
@@ -105,9 +120,9 @@ Recovery requires the service owner:
 3. Confirm the hostname resolves again and `https://skaiki-store-backend.onrender.com/api/ready` returns HTTP 200.
 4. Re-run **Keep Aiven PostgreSQL Awake** and **Automated PostgreSQL Backup** with `workflow_dispatch` and confirm both succeed.
 
-Do not rotate the database URL/CA or re-enter GitHub secrets for an `NXDOMAIN` failure. If uninterrupted availability is required, upgrade the Aiven service to a plan that does not auto-power-off (or add control-plane recovery with an appropriately scoped Aiven API token; the DB ping alone is not a control-plane keepalive).
-
-These are local workflow changes, not proof that scheduling or off-site storage is operational. Before enabling, verify the Aiven service major version against the pinned `postgres:18` recovery container/client, run a manual backup and successful restore, upload/download an encrypted bundle using the existing approved B2 account, and repeat the recovery drill from the downloaded bundle. Keep the existing MySQL workflow running until the approved final cutover replaces it.
+Check service state and DNS before considering credential changes. A paid
+service change or new automation requires a separate decision. For a recovery
+drill, use an approved encrypted bundle and keep verification material private.
 
 To recover an encrypted remote bundle, download its `.sha256`, verify the outer checksum, decrypt privately with GPG, inspect tar contents before extraction, and extract into a new private directory. Then use the native archive verifier above to verify its inner checksum and restore it into a fresh disposable database. Never decrypt customer/accounting backups into a public directory.
 
@@ -117,16 +132,14 @@ The Aiven Console inspection showed managed disaster-recovery snapshots on the c
 
 ## Test execution
 
-The backup integration test uses explicitly supplied `BACKUP_TEST_ADMIN_URL`, restricted to a loopback PostgreSQL administrator connection. It creates isolated fixture databases and exercises archive creation, complete restoration, corruption rejection, nonempty-target refusal, and remote/production-name guards. It never reads the application's production environment file.
+Run `npm run test:backup` with an isolated loopback administrator connection
+in `BACKUP_TEST_ADMIN_URL`, the PostgreSQL client directory in `PG_BIN_DIR`
+and a GPG executable in `GPG_BINARY` for encryption coverage. Use synthetic
+fixtures. The 28 December 2026 PostgreSQL 18.7 run passed 10 tests with
+zero failures or skips, including local encryption and recovery. It did not
+exercise an off-site download or a live production restore.
 
-```powershell
-$env:BACKUP_TEST_ADMIN_URL = '<local PostgreSQL administrator URL>'
-$env:PG_BIN_DIR = 'C:\path\to\PostgreSQL\18\bin'
-$env:GPG_BINARY = 'C:\path\to\gpg.exe' # Optional local encryption/decryption test
-node --test scripts/postgres-backup.test.mjs
-```
-
-Actual execution results are recorded in the migration report. The optional GPG fixture tests local encryption/decryption using a disposable passphrase. Scheduled upload, production-passphrase recovery, and real Aiven recovery remain **Needs Manual Configuration** until executed with the approved account configuration.
+### Earlier drill evidence
 
 Local execution on 2026-11-17 with PostgreSQL 18 and the available GPG client: **9 tests passed, 0 failed, 0 skipped**. The fixture verified 1,005 financial records across two tables, exact `NUMERIC(18,4)` extremes/negative/zero values, microsecond timestamps, Arabic/JSON/ENUM values, indexes, a view, trigger/function, ICU collation, relationships and sequences. It also verified checksum corruption rejection, existing-output and nonempty-target preservation, remote/production target guards, and SHA-256-identical decryption of an AES-256 encrypted archive bundle. Isolated fixture evidence was retained privately; no production database was used.
 

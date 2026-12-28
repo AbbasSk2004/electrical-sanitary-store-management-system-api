@@ -19,6 +19,7 @@ import {
 import { AdminProfile, IssuedSession } from './dto/admin-profile.dto';
 import { LoginDto } from './dto/login.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { msg } from '../common/i18n/message.helper';
 
 /**
  * All authentication logic lives here; the controller only moves cookies around.
@@ -55,7 +56,7 @@ export class AuthService {
     );
 
     if (!admin || !admin.isActive || !passwordMatches) {
-      throw new UnauthorizedException(GENERIC_LOGIN_FAILURE_MESSAGE);
+      throw new UnauthorizedException(msg(GENERIC_LOGIN_FAILURE_MESSAGE));
     }
 
     return { id: admin.id, username: admin.username, lastLoginAt: admin.lastLoginAt };
@@ -108,7 +109,7 @@ export class AuthService {
 
     if (!admin) {
       // The account was deleted while a valid cookie was still in the browser.
-      throw new UnauthorizedException('الجلسة لم تعد صالحة');
+      throw new UnauthorizedException(msg('auth.sessionExpired'));
     }
 
     return admin;
@@ -138,7 +139,7 @@ export class AuthService {
     });
 
     if (!admin || !admin.isActive) {
-      throw new UnauthorizedException('الجلسة لم تعد صالحة');
+      throw new UnauthorizedException(msg('auth.sessionExpired'));
     }
 
     const data: { username?: string; passwordHash?: string } = {};
@@ -151,8 +152,8 @@ export class AuthService {
 
       if (taken) {
         throw new ConflictException({
-          message: 'اسم المستخدم هذا مستخدم بالفعل',
-          errors: { username: ['اسم المستخدم هذا مستخدم بالفعل — اختر اسماً آخر.'] },
+          message: msg('auth.usernameTaken'),
+          errors: { username: [msg('auth.usernameTakenDetail')] },
         });
       }
 
@@ -162,8 +163,8 @@ export class AuthService {
     if (dto.newPassword !== undefined) {
       if (dto.currentPassword === undefined) {
         throw new BadRequestException({
-          message: 'كلمة المرور الحالية مطلوبة',
-          errors: { currentPassword: ['أدخل كلمة المرور الحالية لتغييرها.'] },
+          message: msg('auth.currentPasswordRequired'),
+          errors: { currentPassword: [msg('auth.currentPasswordRequiredDetail')] },
         });
       }
 
@@ -171,8 +172,8 @@ export class AuthService {
 
       if (!currentMatches) {
         throw new BadRequestException({
-          message: 'كلمة المرور الحالية غير صحيحة',
-          errors: { currentPassword: ['كلمة المرور الحالية غير صحيحة.'] },
+          message: msg('auth.currentPasswordWrong'),
+          errors: { currentPassword: [msg('auth.currentPasswordWrongDetail')] },
         });
       }
 

@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import { IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 import { CountedQuantityField } from '../../common/validators/quantity.decorator';
+import { v } from '../../common/i18n/message.helper';
 
 /**
  * A physical stock count.
@@ -14,7 +15,7 @@ import { CountedQuantityField } from '../../common/validators/quantity.decorator
  * what the system thought it had.
  */
 export class CreateAdjustmentDto {
-  @IsUUID('4', { message: 'المنتج غير صالح' })
+  @IsUUID('4', { message: v('validation.productInvalid') })
   productId!: string;
 
   /** The quantity physically present on the shelf. Zero is a valid count. */
@@ -27,8 +28,8 @@ export class CreateAdjustmentDto {
    * ledger readable a year from now.
    */
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString({ message: 'السبب يجب أن يكون نصاً' })
-  @MinLength(3, { message: 'السبب قصير جداً (الحد الأدنى 3 حرف)' })
-  @MaxLength(300, { message: 'السبب طويل جداً (الحد 300 حرف)' })
+  @IsString({ message: v('validation.reasonMustBeString') })
+  @MinLength(3, { message: v('validation.reasonTooShort') })
+  @MaxLength(300, { message: v('validation.reasonTooLong') })
   reason!: string;
 }

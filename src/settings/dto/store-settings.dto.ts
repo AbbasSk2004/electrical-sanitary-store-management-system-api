@@ -18,8 +18,22 @@ export interface PublicStoreSettings {
   };
 }
 
-/** Everything the owner can see and edit, including internal policy values. */
+/**
+ * Everything the owner can see and edit, including internal policy values.
+ *
+ * The five localizable text fields (`storeName`, `tagline`, `description`,
+ * `address`, `openingHours`) carry the RAW base values here — independent of the
+ * request locale — paired with their `*Ar` translations, so the admin form can
+ * edit both languages at once. The localized projection the storefront reads is
+ * `PublicStoreSettings`.
+ */
 export interface AdminStoreSettings extends PublicStoreSettings {
+  storeNameAr: string;
+  taglineAr: string;
+  descriptionAr: string;
+  addressAr: string;
+  openingHoursAr: string;
+
   /**
    * Default `minimumStock` pre-filled when creating a product.
    * Internal operational policy — never exposed publicly.

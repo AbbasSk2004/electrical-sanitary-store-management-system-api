@@ -7,6 +7,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { AdminJwtPayload } from '../../common/types/authenticated-admin.type';
 import { PrismaService } from '../../prisma/prisma.service';
 import { JWT_STRATEGY_NAME } from '../auth.constants';
+import { msg } from '../../common/i18n/message.helper';
 
 /**
  * Verifies the admin session token.
@@ -46,7 +47,7 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy, JWT_STRATEGY_NA
 
   async validate(payload: AdminJwtPayload): Promise<Express.User> {
     if (!payload?.sub) {
-      throw new UnauthorizedException('الجلسة غير صالحة');
+      throw new UnauthorizedException(msg('auth.sessionInvalid'));
     }
 
     const admin = await this.prisma.admin.findUnique({
@@ -55,7 +56,7 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy, JWT_STRATEGY_NA
     });
 
     if (!admin || !admin.isActive) {
-      throw new UnauthorizedException('الجلسة لم تعد صالحة');
+      throw new UnauthorizedException(msg('auth.sessionExpired'));
     }
 
     return { id: admin.id, username: admin.username };

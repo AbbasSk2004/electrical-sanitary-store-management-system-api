@@ -1,7 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 
+import { localizedDescription, localizedName } from '../../common/i18n/localize';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PublicCategoryDetail, PublicCategorySummary } from '../dto/public-response.dto';
+import { msg } from '../../common/i18n/message.helper';
 
 /**
  * Public category reads.
@@ -23,8 +25,10 @@ export class PublicCategoriesService {
       select: {
         id: true,
         name: true,
+        nameAr: true,
         slug: true,
         description: true,
+        descriptionAr: true,
         imageUrl: true,
         _count: {
           select: {
@@ -37,9 +41,9 @@ export class PublicCategoriesService {
 
     return categories.map((category) => ({
       id: category.id,
-      name: category.name,
+      name: localizedName(category),
       slug: category.slug,
-      description: category.description,
+      description: localizedDescription(category),
       imageUrl: category.imageUrl,
       productCount: category._count.products,
     }));
@@ -51,22 +55,24 @@ export class PublicCategoriesService {
       select: {
         id: true,
         name: true,
+        nameAr: true,
         slug: true,
         description: true,
+        descriptionAr: true,
         imageUrl: true,
         _count: { select: { products: { where: { isActive: true } } } },
       },
     });
 
     if (!category) {
-      throw new NotFoundException('التصنيف غير موجود');
+      throw new NotFoundException(msg('notFound.category'));
     }
 
     return {
       id: category.id,
-      name: category.name,
+      name: localizedName(category),
       slug: category.slug,
-      description: category.description,
+      description: localizedDescription(category),
       imageUrl: category.imageUrl,
       productCount: category._count.products,
     };

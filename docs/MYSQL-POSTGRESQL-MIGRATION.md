@@ -1,8 +1,16 @@
-# MySQL to PostgreSQL migration
+# Historical MySQL to PostgreSQL migration
 
-Status: code and tooling prepared. The requested initial copy into the new empty PostgreSQL target is a migration rehearsal. Production deployment, environment changes, cutover and MySQL retirement require separate approval. A successful CLI run is not approval to switch production.
+**Archive of the original conversion.** The Store now runs on Aiven
+PostgreSQL 18.7 with its API on Render. MySQL tooling, the original 17-table
+schema, cutover steps and Google hosting commands below describe the former
+migration. Do not replay them for current releases. The importer requires an
+empty baseline-only target for a historical rehearsal.
 
-The application contains 17 tables for cash sales, purchases, returns, expenses, catalog, owner authentication, settings and the stock ledger. It does not have separate general-ledger, customer, invoice-payment or tax tables. Preserve the records that actually exist; do not invent an accounting redesign during this migration.
+For current work use the [PostgreSQL release checklist](STORE-RELEASE.md),
+[Render deployment guide](RENDER-DEPLOYMENT.md) and
+[backup recovery procedure](BACKUP-RECOVERY.md). The inventory release adds
+an eighteenth application table. Neither current migration belongs to the
+archived MySQL history.
 
 ## Schema and conversion
 
@@ -152,6 +160,9 @@ Run usage, image storage, builds and network transfer share the account's free
 allowances; these settings do not guarantee a zero invoice. Do not add a paid
 database, worker pool, scheduler or other infrastructure for this migration.
 
-## Remaining external configuration
+## Current operational references
 
-The code does not provision paid services, switch traffic, publish workflows or configure external storage credentials. Aiven service creation, private CA/connection configuration, the actual source schema inspection and source/target data report must be completed using authenticated access. Off-site PostgreSQL backups are operational only after the existing encrypted B2 workflow has approved PostgreSQL secrets, a successful scheduled run and a successful restore test. See `BACKUP-RECOVERY.md` for PostgreSQL-native backup verification.
+The original migration did not provision paid services. Preserve its evidence
+and any retained source archives. GitHub Actions now backs up PostgreSQL to
+Backblaze B2. Use [the current recovery procedure](BACKUP-RECOVERY.md) for
+fresh verification before a database release.

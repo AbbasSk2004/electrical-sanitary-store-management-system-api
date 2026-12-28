@@ -1,11 +1,15 @@
+import { runStockWrite, type StockWriteContext } from './stock-write';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StockMovementType } from '@prisma/client';
 
 import { STOCK_REFERENCE_TYPES } from '../common/constants/stock.constants';
+import { localizedName, localizedUnit } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
 import {
   buildPaginatedResult,
   PaginatedResult,
   paginationSkip,
+  PaginationQueryDto,
 } from '../common/dto/pagination.dto';
 import { money } from '../common/utils/money.util';
 import { deriveStockStatus } from '../common/utils/stock-status.util';
@@ -13,6 +17,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateAdjustmentDto } from './dto/create-adjustment.dto';
 import {
   AdjustmentResult,
+  StockDiscrepancy,
   InventorySummary,
   LowStockItem,
   StockMovementItem,
@@ -25,15 +30,17 @@ import { StockLedgerService } from './stock-ledger.service';
 const STOCK_PRODUCT_SELECT = {
   id: true,
   name: true,
+  nameAr: true,
   sku: true,
   brand: true,
   unit: true,
+  unitAr: true,
   stockQuantity: true,
   minimumStock: true,
   costPrice: true,
   sellingPrice: true,
   isActive: true,
-  category: { select: { id: true, name: true } },
+  category: { select: { id: true, name: true, nameAr: true } },
 } satisfies Prisma.ProductSelect;
 
 /**
@@ -58,6 +65,7 @@ export class InventoryService {
         ? {
             OR: [
               { name: { contains: query.search } },
+              { nameAr: { contains: query.search } },
               { sku: { contains: query.search } },
               { brand: { contains: query.search } },
             ],
@@ -93,7 +101,7 @@ export class InventoryService {
     });
 
     if (!product) {
-      throw new NotFoundException('المنتج غير موجود');
+      throw new NotFoundException(msg('notFound.product'));
     }
 
     return this.toOverviewItem(product);
@@ -115,11 +123,14 @@ export class InventoryService {
           type: true,
           quantity: true,
           quantityAfter: true,
+          actorAdminId: true,
           referenceType: true,
           referenceId: true,
           reason: true,
           createdAt: true,
-          product: { select: { id: true, name: true, sku: true, unit: true } },
+          product: {
+            select: { id: true, name: true, nameAr: true, sku: true, unit: true, unitAr: true },
+          },
         },
         orderBy: { createdAt: 'desc' },
         skip: paginationSkip(query),
@@ -128,7 +139,20 @@ export class InventoryService {
       this.prisma.stockMovement.count({ where }),
     ]);
 
-    return buildPaginatedResult(rows, total, query);
+    return buildPaginatedResult(
+      rows.map((row) => ({
+        ...row,
+        quantityBefore: row.quantityAfter - row.quantity,
+        product: {
+          id: row.product.id,
+          name: localizedName(row.product),
+          sku: row.product.sku,
+          unit: localizedUnit(row.product),
+        },
+      })),
+      total,
+      query,
+    );
   }
 
   /**
@@ -147,24 +171,30 @@ export class InventoryService {
    * would fill the ledger with meaningless zero-quantity rows and make real
    * corrections harder to find. The owner is told plainly instead.
    */
-  async createAdjustment(dto: CreateAdjustmentDto): Promise<AdjustmentResult> {
-    return this.prisma.$transaction(async (tx) => {
+  async createAdjustment(
+    dto: CreateAdjustmentDto,
+    context: StockWriteContext = {},
+  ): Promise<AdjustmentResult> {
+    return runStockWrite(this.prisma, context, ['adjustment', dto], async (tx) => {
       // A locking read, not a plain one: `previousQuantity` is the number the
       // correction is measured against, so it must be the latest committed value
       // and must not be free to change before the write below.
       const [product] = await this.stockLedger.lockProductsForStockChange(tx, [dto.productId]);
 
       if (!product) {
-        throw new NotFoundException('المنتج غير موجود');
+        throw new NotFoundException(msg('notFound.product'));
       }
 
       const previousQuantity = product.stockQuantity;
       const difference = dto.countedQuantity - previousQuantity;
+      const productName = localizedName(product);
 
       if (difference === 0) {
         throw new BadRequestException(
-          `رصيد النظام مطابق بالفعل للجرد ${dto.countedQuantity} لـ «${product.name}». ` +
-            'لا يوجد ما يُعدَّل.',
+          msg('inventory.alreadyMatches', {
+            counted: dto.countedQuantity,
+            name: productName,
+          }),
         );
       }
 
@@ -177,6 +207,7 @@ export class InventoryService {
               productId: product.id,
               type: movementType,
               quantity: difference,
+              actorAdminId: context.adminId,
               referenceType: STOCK_REFERENCE_TYPES.adjustment,
               reason: dto.reason,
             })
@@ -186,16 +217,17 @@ export class InventoryService {
                 productId: product.id,
                 type: movementType,
                 quantity: Math.abs(difference),
+                actorAdminId: context.adminId,
                 referenceType: STOCK_REFERENCE_TYPES.adjustment,
                 reason: dto.reason,
               },
               // Read under FOR UPDATE above, so the resulting balance is arithmetic.
-              { productLabel: product.name, lockedQuantity: previousQuantity },
+              { productLabel: productName, lockedQuantity: previousQuantity },
             );
 
       return {
         productId: product.id,
-        productName: product.name,
+        productName,
         previousQuantity,
         countedQuantity: dto.countedQuantity,
         difference,
@@ -204,6 +236,30 @@ export class InventoryService {
         quantityAfter: movement.quantityAfter,
       };
     });
+  }
+
+  /** Compare recorded stock with the signed movement ledger without modifying either. */
+  async reconcile(query: PaginationQueryDto): Promise<PaginatedResult<StockDiscrepancy>> {
+    // A single statement gives both totals and rows the same MVCC snapshot,
+    // including inactive products and those with no movements.
+    const [result] = await this.prisma.$queryRaw<
+      Array<{ total: number; items: StockDiscrepancy[] }>
+    >`
+      WITH differences AS (
+        SELECT p.id AS "productId", p.sku, p.stock_quantity AS "stockQuantity",
+               COALESCE(sum(m.quantity), 0) AS "ledgerQuantity",
+               p.stock_quantity - COALESCE(sum(m.quantity), 0) AS difference
+        FROM products p LEFT JOIN stock_movements m ON m.product_id = p.id
+        GROUP BY p.id
+        HAVING p.stock_quantity <> COALESCE(sum(m.quantity), 0)
+      ), page AS (
+        SELECT * FROM differences ORDER BY "productId"
+        LIMIT ${query.pageSize} OFFSET ${paginationSkip(query)}
+      )
+      SELECT (SELECT count(*)::int FROM differences) AS total,
+             COALESCE(json_agg(page ORDER BY "productId"), '[]'::json) AS items FROM page
+    `;
+    return buildPaginatedResult(result.items, result.total, query);
   }
 
   /** Headline inventory figures for the dashboard and the inventory screen. */
@@ -239,13 +295,24 @@ export class InventoryService {
   async getLowStockProducts(limit = 10): Promise<LowStockItem[]> {
     const rows = await this.prisma.product.findMany({
       where: { isActive: true, ...this.lowStockWhere() },
-      select: { id: true, name: true, sku: true, stockQuantity: true, minimumStock: true },
+      select: {
+        id: true,
+        name: true,
+        nameAr: true,
+        sku: true,
+        stockQuantity: true,
+        minimumStock: true,
+      },
       orderBy: [{ stockQuantity: 'asc' }, { name: 'asc' }],
       take: limit,
     });
 
     return rows.map((row) => ({
-      ...row,
+      id: row.id,
+      name: localizedName(row),
+      sku: row.sku,
+      stockQuantity: row.stockQuantity,
+      minimumStock: row.minimumStock,
       shortfall: row.minimumStock - row.stockQuantity,
     }));
   }
@@ -302,23 +369,27 @@ export class InventoryService {
   private toOverviewItem(product: {
     id: string;
     name: string;
+    nameAr: string | null;
     sku: string | null;
     brand: string | null;
     unit: string;
+    unitAr: string | null;
     stockQuantity: number;
     minimumStock: number;
     costPrice: Prisma.Decimal;
     sellingPrice: Prisma.Decimal;
     isActive: boolean;
-    category: { id: string; name: string } | null;
+    category: { id: string; name: string; nameAr: string | null } | null;
   }): StockOverviewItem {
     return {
       id: product.id,
-      name: product.name,
+      name: localizedName(product),
       sku: product.sku,
       brand: product.brand,
-      unit: product.unit,
-      category: product.category,
+      unit: localizedUnit(product),
+      category: product.category
+        ? { id: product.category.id, name: localizedName(product.category) }
+        : null,
       stockQuantity: product.stockQuantity,
       minimumStock: product.minimumStock,
       costPrice: product.costPrice.toString(),

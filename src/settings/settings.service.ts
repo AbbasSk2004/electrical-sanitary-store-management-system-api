@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { DEFAULT_SETTINGS, SETTING_KEYS, SettingKey } from '../common/constants/settings.constants';
+import { Locale } from '../common/i18n/locale';
+import { currentLocale } from '../common/i18n/locale-context';
+import { localizedFor } from '../common/i18n/localize';
 import { PrismaService } from '../prisma/prisma.service';
 import { ImageStorageService } from '../uploads/image-storage.service';
 import { AdminStoreSettings, PublicStoreSettings } from './dto/store-settings.dto';
@@ -17,14 +20,19 @@ import { UpdateSettingsDto } from './dto/update-settings.dto';
  */
 const WRITABLE_FIELDS: Array<{ field: keyof UpdateSettingsDto; key: SettingKey }> = [
   { field: 'storeName', key: SETTING_KEYS.storeName },
+  { field: 'storeNameAr', key: SETTING_KEYS.storeNameAr },
   { field: 'tagline', key: SETTING_KEYS.storeTagline },
+  { field: 'taglineAr', key: SETTING_KEYS.storeTaglineAr },
   { field: 'description', key: SETTING_KEYS.storeDescription },
+  { field: 'descriptionAr', key: SETTING_KEYS.storeDescriptionAr },
   { field: 'logoUrl', key: SETTING_KEYS.storeLogoUrl },
   { field: 'whatsappNumber', key: SETTING_KEYS.storeWhatsappNumber },
   { field: 'phone', key: SETTING_KEYS.storePhone },
   { field: 'email', key: SETTING_KEYS.storeEmail },
   { field: 'address', key: SETTING_KEYS.storeAddress },
+  { field: 'addressAr', key: SETTING_KEYS.storeAddressAr },
   { field: 'openingHours', key: SETTING_KEYS.storeOpeningHours },
+  { field: 'openingHoursAr', key: SETTING_KEYS.storeOpeningHoursAr },
   { field: 'currencyCode', key: SETTING_KEYS.currencyCode },
   { field: 'currencySymbol', key: SETTING_KEYS.currencySymbol },
   { field: 'socialFacebook', key: SETTING_KEYS.socialFacebook },
@@ -174,30 +182,77 @@ export class SettingsService {
       }
     }
 
+    // Keep demo translations only for entirely default settings. A shop
+    // that has customized a base value needs its own translation or fallback.
+    const stored = new Set(rows.map((row) => row.key));
+    for (const [base, translated] of [
+      [SETTING_KEYS.storeName, SETTING_KEYS.storeNameAr],
+      [SETTING_KEYS.storeTagline, SETTING_KEYS.storeTaglineAr],
+      [SETTING_KEYS.storeDescription, SETTING_KEYS.storeDescriptionAr],
+      [SETTING_KEYS.storeAddress, SETTING_KEYS.storeAddressAr],
+      [SETTING_KEYS.storeOpeningHours, SETTING_KEYS.storeOpeningHoursAr],
+    ] as const) {
+      if (stored.has(base) && !stored.has(translated)) values[translated] = '';
+    }
+
     return values;
   }
 
-  /** Typed admin projection, including the fields the storefront never sees. */
+  /**
+   * Typed admin projection: every field, independent of the request locale.
+   *
+   * The localizable text fields are returned RAW (the base/English value) beside
+   * their `*Ar` translations, because the admin form edits both languages in one
+   * screen — localizing here would hide the English text in Arabic mode.
+   */
   private toAdminSettings(values: Record<SettingKey, string>): AdminStoreSettings {
     return {
-      ...this.toPublicSettings(values),
+      ...this.toPublicSettings(values, null),
+      storeNameAr: values[SETTING_KEYS.storeNameAr],
+      taglineAr: values[SETTING_KEYS.storeTaglineAr],
+      descriptionAr: values[SETTING_KEYS.storeDescriptionAr],
+      addressAr: values[SETTING_KEYS.storeAddressAr],
+      openingHoursAr: values[SETTING_KEYS.storeOpeningHoursAr],
       defaultMinimumStock: Number.parseInt(values[SETTING_KEYS.defaultMinimumStock], 10) || 0,
       logoPublicId: values[SETTING_KEYS.storeLogoPublicId],
     };
   }
 
-  /** Typed public projection. Reads only the public allow-list, never a private key. */
-  private toPublicSettings(values: Record<SettingKey, string>): PublicStoreSettings {
+  /**
+   * Typed public projection. Reads only the public allow-list, never a private key.
+   *
+   * Localizable fields follow the request locale: Arabic mode resolves the `*Ar`
+   * setting, falling back to the base value when it is blank; English mode uses
+   * the base value. `locale = null` skips localization and returns the raw base
+   * values — used by the admin projection so the edit form sees both languages.
+   */
+  private toPublicSettings(
+    values: Record<SettingKey, string>,
+    locale: Locale | null = currentLocale(),
+  ): PublicStoreSettings {
+    const localizedValue = (base: SettingKey, arabic: SettingKey): string => {
+      if (locale === null) {
+        return values[base];
+      }
+      // Treat a blank translation as absent, so Arabic mode falls back to the
+      // base value rather than rendering an empty header or address.
+      const ar = values[arabic].trim();
+      return localizedFor(locale, values[base], ar === '' ? null : ar);
+    };
+
     return {
-      storeName: values[SETTING_KEYS.storeName],
-      tagline: values[SETTING_KEYS.storeTagline],
-      description: values[SETTING_KEYS.storeDescription],
+      storeName: localizedValue(SETTING_KEYS.storeName, SETTING_KEYS.storeNameAr),
+      tagline: localizedValue(SETTING_KEYS.storeTagline, SETTING_KEYS.storeTaglineAr),
+      description: localizedValue(SETTING_KEYS.storeDescription, SETTING_KEYS.storeDescriptionAr),
       logoUrl: values[SETTING_KEYS.storeLogoUrl],
       whatsappNumber: values[SETTING_KEYS.storeWhatsappNumber],
       phone: values[SETTING_KEYS.storePhone],
       email: values[SETTING_KEYS.storeEmail],
-      address: values[SETTING_KEYS.storeAddress],
-      openingHours: values[SETTING_KEYS.storeOpeningHours],
+      address: localizedValue(SETTING_KEYS.storeAddress, SETTING_KEYS.storeAddressAr),
+      openingHours: localizedValue(
+        SETTING_KEYS.storeOpeningHours,
+        SETTING_KEYS.storeOpeningHoursAr,
+      ),
       currencyCode: values[SETTING_KEYS.currencyCode],
       currencySymbol: values[SETTING_KEYS.currencySymbol],
       social: {

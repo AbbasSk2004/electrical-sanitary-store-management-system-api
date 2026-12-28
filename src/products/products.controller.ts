@@ -1,3 +1,4 @@
+import { CurrentAdmin } from '../common/decorators/current-admin.decorator';
 import {
   Body,
   Controller,
@@ -61,8 +62,11 @@ export class ProductsController {
   @Post()
   @ResponseMessage('Product created successfully')
   @ApiOperation({ summary: 'Create a product, optionally with opening stock' })
-  create(@Body() dto: CreateProductDto): Promise<ProductDetail> {
-    return this.products.create(dto);
+  create(
+    @Body() dto: CreateProductDto,
+    @CurrentAdmin() admin: Express.User,
+  ): Promise<ProductDetail> {
+    return this.products.create(dto, admin.id);
   }
 
   @Patch(':id')

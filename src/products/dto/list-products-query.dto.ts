@@ -3,6 +3,7 @@ import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-
 
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { STOCK_STATUSES, StockStatusValue } from '../../common/utils/stock-status.util';
+import { v } from '../../common/i18n/message.helper';
 
 export const PRODUCT_SORT_FIELDS = [
   'name',
@@ -32,28 +33,28 @@ export class ListProductsQueryDto extends PaginationQueryDto {
   search?: string;
 
   @IsOptional()
-  @IsUUID('4', { message: 'التصنيف غير صالح' })
+  @IsUUID('4', { message: v('validation.categoryInvalid') })
   categoryId?: string;
 
   @IsOptional()
   @Transform(parseBoolean)
-  @IsBoolean({ message: 'حالة التفعيل يجب أن تكون صحيحاً أو خاطئاً' })
+  @IsBoolean({ message: v('validation.isActiveBoolean') })
   isActive?: boolean;
 
   @IsOptional()
   @IsIn(STOCK_STATUSES, {
-    message: `حالة المخزون يجب أن تكون أحد القيم: ${STOCK_STATUSES.join(', ')}`,
+    message: v('validation.stockStatusEnum', { values: STOCK_STATUSES.join(', ') }),
   })
   stockStatus?: StockStatusValue;
 
   @IsOptional()
   @IsIn(PRODUCT_SORT_FIELDS, {
-    message: `الترتيب حسب يجب أن يكون أحد القيم: ${PRODUCT_SORT_FIELDS.join(', ')}`,
+    message: v('validation.sortByEnum', { values: PRODUCT_SORT_FIELDS.join(', ') }),
   })
   sortBy?: ProductSortField;
 
   @IsOptional()
-  @IsIn(['asc', 'desc'], { message: 'اتجاه الترتيب يجب أن يكون asc أو desc' })
+  @IsIn(['asc', 'desc'], { message: v('validation.sortOrderEnum') })
   sortOrder?: 'asc' | 'desc';
 }
 

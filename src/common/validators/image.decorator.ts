@@ -1,5 +1,6 @@
 import { applyDecorators } from '@nestjs/common';
 import { IsString, IsUrl, Matches, MaxLength } from 'class-validator';
+import { v } from '../i18n/message.helper';
 
 /**
  * Cloudinary `public_id` shape.
@@ -27,11 +28,11 @@ export const MAX_PUBLIC_ID_LENGTH = 255;
  */
 export function IsImageUrl(): PropertyDecorator {
   return applyDecorators(
-    IsString({ message: 'رابط الصورة يجب أن يكون نصاً' }),
-    MaxLength(MAX_IMAGE_URL_LENGTH, { message: 'رابط الصورة طويل جداً (الحد 500 حرف)' }),
+    IsString({ message: v('validation.imageUrlMustBeString') }),
+    MaxLength(MAX_IMAGE_URL_LENGTH, { message: v('validation.imageUrlTooLong') }),
     IsUrl(
       { require_protocol: true, protocols: ['http', 'https'], require_host: true },
-      { message: 'رابط الصورة غير صالح — استخدم رابطاً كاملاً يبدأ بـ https://' },
+      { message: v('validation.imageUrlInvalid') },
     ),
   );
 }
@@ -42,8 +43,8 @@ export function IsImageUrl(): PropertyDecorator {
  */
 export function IsCloudinaryPublicId(): PropertyDecorator {
   return applyDecorators(
-    IsString({ message: 'معرّف الصورة يجب أن يكون نصاً' }),
-    MaxLength(MAX_PUBLIC_ID_LENGTH, { message: 'معرّف الصورة طويل جداً (الحد 255 حرف)' }),
-    Matches(CLOUDINARY_PUBLIC_ID_PATTERN, { message: 'معرّف الصورة غير صالح' }),
+    IsString({ message: v('validation.imagePublicIdMustBeString') }),
+    MaxLength(MAX_PUBLIC_ID_LENGTH, { message: v('validation.imagePublicIdTooLong') }),
+    Matches(CLOUDINARY_PUBLIC_ID_PATTERN, { message: v('validation.imagePublicIdInvalid') }),
   );
 }

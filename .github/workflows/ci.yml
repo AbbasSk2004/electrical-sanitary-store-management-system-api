@@ -17,7 +17,22 @@ jobs:
   verify:
     name: Verify backend
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_fixture
+          POSTGRES_DB: store_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d store_ci_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://ci:ci_fixture@127.0.0.1:5432/store_ci_test
+      TEST_POSTGRES_VERSION_NUM: '180007'
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -42,6 +57,15 @@ jobs:
 
       - name: Run unit tests
         run: npm test -- --runInBand
+
+      - name: Rehearse an upgrade with legacy data
+        run: npm run test:upgrade
+
+      - name: Apply the migration chain to a fresh isolated database
+        run: npm run db:test:setup
+
+      - name: Run PostgreSQL API and concurrency tests
+        run: npm run test:e2e
 
       - name: Build production application
         run: npm run build

@@ -1,3 +1,4 @@
+import { documentTotal, runStockWrite, type StockWriteContext } from '../inventory/stock-write';
 import {
   BadRequestException,
   ConflictException,
@@ -6,16 +7,22 @@ import {
 } from '@nestjs/common';
 import { Prisma, StockMovementType } from '@prisma/client';
 
-import {
-  STOCK_REFERENCE_TYPES,
-  STOCK_TRANSACTION_OPTIONS,
-} from '../common/constants/stock.constants';
+import { STOCK_REFERENCE_TYPES } from '../common/constants/stock.constants';
 import {
   buildPaginatedResult,
   PaginatedResult,
   paginationSkip,
 } from '../common/dto/pagination.dto';
-import { cost, lineAmount, money, sumMoney, weightedAverageCost } from '../common/utils/money.util';
+import { localizedName, localizedUnit } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
+import {
+  cost,
+  lineAmount,
+  lineReturns,
+  reversalAmount,
+  money,
+  weightedAverageCost,
+} from '../common/utils/money.util';
 import { LockedProduct, StockLedgerService } from '../inventory/stock-ledger.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListPurchaseReturnsQueryDto, ListPurchasesQueryDto } from './dto/list-purchases-query.dto';
@@ -53,15 +60,18 @@ export class PurchasesService {
     private readonly stockLedger: StockLedgerService,
   ) {}
 
-  async create(dto: CreatePurchaseDto): Promise<PurchaseCreationResult> {
-    const result = await this.prisma.$transaction(async (tx) => {
+  async create(
+    dto: CreatePurchaseDto,
+    context: StockWriteContext = {},
+  ): Promise<PurchaseCreationResult> {
+    return runStockWrite(this.prisma, context, ['purchase', dto], async (tx) => {
       const supplier = await tx.supplier.findUnique({
         where: { id: dto.supplierId },
-        select: { id: true, name: true, isActive: true },
+        select: { id: true, name: true, nameAr: true, isActive: true },
       });
 
       if (!supplier) {
-        throw new BadRequestException('المورّد المحدَّد غير موجود');
+        throw new BadRequestException(msg('purchase.supplierMissing'));
       }
 
       const requestedIds = dto.items.map((item) => item.productId);
@@ -70,9 +80,7 @@ export class PurchasesService {
       // different costs are not the same as one averaged line, and the owner almost
       // certainly meant to edit a line rather than add it twice.
       if (new Set(requestedIds).size !== requestedIds.length) {
-        throw new BadRequestException(
-          'لا يمكن أن يظهر المنتج نفسه في أكثر من بند في عملية الشراء. اجمع الكميات في بند واحد.',
-        );
+        throw new BadRequestException(msg('purchase.duplicateProduct'));
       }
 
       const lockedProducts = await this.stockLedger.lockProductsForStockChange(tx, requestedIds);
@@ -80,9 +88,7 @@ export class PurchasesService {
 
       const missing = requestedIds.filter((id) => !productById.has(id));
       if (missing.length > 0) {
-        throw new BadRequestException(
-          `تعذّر العثور على منتج واحد أو أكثر (${missing.length} مفقود).`,
-        );
+        throw new BadRequestException(msg('purchase.productsMissing', { count: missing.length }));
       }
 
       const lines = dto.items.map((item) => {
@@ -95,7 +101,7 @@ export class PurchasesService {
         };
       });
 
-      const totalAmount = sumMoney(lines.map((line) => line.lineTotal));
+      const totalAmount = documentTotal(lines.map((line) => line.lineTotal));
 
       const purchase = await tx.purchase.create({
         data: {
@@ -138,25 +144,22 @@ export class PurchasesService {
           productId: product.id,
           type: StockMovementType.PURCHASE,
           quantity: line.quantity,
+          actorAdminId: context.adminId,
           referenceType: STOCK_REFERENCE_TYPES.purchase,
           referenceId: purchase.id,
         });
 
         costUpdates.push({
           productId: product.id,
-          productName: product.name,
+          productName: localizedName(product),
           previousCost: product.costPrice.toString(),
           newCost: newAverageCost.toString(),
           quantityAdded: line.quantity,
         });
       }
 
-      return { purchaseId: purchase.id, costUpdates, supplierName: supplier.name };
-    }, STOCK_TRANSACTION_OPTIONS);
-
-    const purchase = await this.findOne(result.purchaseId);
-
-    return { purchase, costUpdates: result.costUpdates };
+      return { purchase: await this.findOne(purchase.id, tx), costUpdates };
+    });
   }
 
   async findAll(query: ListPurchasesQueryDto): Promise<PaginatedResult<PurchaseListItem>> {
@@ -180,8 +183,8 @@ export class PurchasesService {
     );
   }
 
-  async findOne(id: string): Promise<PurchaseDetail> {
-    const purchase = await this.prisma.purchase.findUnique({
+  async findOne(id: string, db: Prisma.TransactionClient = this.prisma): Promise<PurchaseDetail> {
+    const purchase = await db.purchase.findUnique({
       where: { id },
       select: {
         ...this.listSelect(),
@@ -192,29 +195,34 @@ export class PurchasesService {
             quantity: true,
             unitCost: true,
             lineTotal: true,
-            product: { select: { name: true, sku: true, unit: true } },
+            product: { select: { name: true, nameAr: true, sku: true, unit: true, unitAr: true } },
           },
           orderBy: { createdAt: 'asc' },
         },
         purchaseReturns: {
-          select: this.returnSummarySelect(),
+          select: {
+            ...this.returnSummarySelect(),
+            items: { select: { productId: true, quantity: true, lineTotal: true } },
+          },
           orderBy: { returnDate: 'desc' },
         },
       },
     });
 
     if (!purchase) {
-      throw new NotFoundException('عملية الشراء غير موجودة');
+      throw new NotFoundException(msg('notFound.purchase'));
     }
 
+    const priorReturns = lineReturns(purchase.purchaseReturns);
     return {
       ...this.toListItem(purchase),
       items: purchase.items.map((item) => ({
+        ...priorReturns(item.productId),
         id: item.id,
         productId: item.productId,
-        productName: item.product.name,
+        productName: localizedName(item.product),
         productSku: item.product.sku,
-        productUnit: item.product.unit,
+        productUnit: localizedUnit(item.product),
         quantity: item.quantity,
         unitCost: item.unitCost.toString(),
         lineTotal: item.lineTotal.toString(),
@@ -241,53 +249,56 @@ export class PurchasesService {
   async createReturn(
     purchaseId: string,
     dto: CreatePurchaseReturnDto,
+    context: StockWriteContext = {},
   ): Promise<PurchaseReturnDetail> {
-    const returnId = await this.prisma.$transaction(async (tx) => {
+    return runStockWrite(this.prisma, context, ['purchase-return', purchaseId, dto], async (tx) => {
+      // Take the parent lock in a separate statement. A waiting return then
+      // reads the preceding commit before it checks quantities or locks products.
+      await tx.$queryRaw`SELECT id FROM "purchases" WHERE id = ${purchaseId} FOR UPDATE`;
       const purchase = await tx.purchase.findUnique({
         where: { id: purchaseId },
         select: {
           id: true,
           supplierId: true,
-          items: { select: { productId: true, quantity: true, unitCost: true } },
+          items: { select: { productId: true, quantity: true, unitCost: true, lineTotal: true } },
         },
       });
 
       if (!purchase) {
-        throw new NotFoundException('عملية الشراء غير موجودة');
+        throw new NotFoundException(msg('notFound.purchase'));
       }
 
       const purchaseLines = new Map(purchase.items.map((item) => [item.productId, item]));
 
       const requestedIds = dto.items.map((item) => item.productId);
       if (new Set(requestedIds).size !== requestedIds.length) {
-        throw new BadRequestException('لا يمكن أن يظهر المنتج نفسه في أكثر من بند في المرتجع.');
+        throw new BadRequestException(msg('purchaseReturn.duplicateProduct'));
       }
 
       // How much of each product has already been returned against this purchase.
       const alreadyReturned = await tx.purchaseReturnItem.groupBy({
         by: ['productId'],
         where: { purchaseReturn: { purchaseId } },
-        _sum: { quantity: true },
+        _sum: { quantity: true, lineTotal: true },
       });
-      const returnedByProduct = new Map(
-        alreadyReturned.map((row) => [row.productId, row._sum.quantity ?? 0]),
-      );
+      const returnedByProduct = new Map(alreadyReturned.map((row) => [row.productId, row._sum]));
 
       for (const item of dto.items) {
         const line = purchaseLines.get(item.productId);
 
         if (!line) {
-          throw new BadRequestException(
-            'أحد بنود المرتجع يشير إلى منتج غير موجود في عملية الشراء هذه.',
-          );
+          throw new BadRequestException(msg('purchaseReturn.productNotInPurchase'));
         }
 
-        const available = line.quantity - (returnedByProduct.get(item.productId) ?? 0);
+        const available = line.quantity - (returnedByProduct.get(item.productId)?.quantity ?? 0);
 
         if (item.quantity > available) {
           throw new ConflictException(
-            `لا يمكن إرجاع ${item.quantity} وحدة — المتبقي القابل للإرجاع من هذه العملية ` +
-              `${available} من أصل ${line.quantity}.`,
+            msg('purchaseReturn.tooMany', {
+              requested: item.quantity,
+              available,
+              original: line.quantity,
+            }),
           );
         }
       }
@@ -295,21 +306,26 @@ export class PurchasesService {
       const lockedProducts = await this.stockLedger.lockProductsForStockChange(tx, requestedIds);
 
       const lines = dto.items.map((item) => {
-        const purchaseLine = purchaseLines.get(item.productId) as {
-          productId: string;
-          quantity: number;
-          unitCost: Prisma.Decimal;
-        };
+        const purchaseLine = purchaseLines.get(item.productId)!;
+        const prior = returnedByProduct.get(item.productId);
+        const returnedQuantity = prior?.quantity ?? 0;
 
         return {
           productId: item.productId,
           quantity: item.quantity,
           unitCost: cost(purchaseLine.unitCost),
-          lineTotal: lineAmount(item.quantity, purchaseLine.unitCost),
+          lineTotal: reversalAmount(
+            purchaseLine.unitCost,
+            purchaseLine.quantity,
+            purchaseLine.lineTotal,
+            returnedQuantity,
+            prior?.lineTotal,
+            item.quantity,
+          ),
         };
       });
 
-      const totalAmount = sumMoney(lines.map((line) => line.lineTotal));
+      const totalAmount = documentTotal(lines.map((line) => line.lineTotal));
 
       const purchaseReturn = await tx.purchaseReturn.create({
         data: {
@@ -344,6 +360,7 @@ export class PurchasesService {
             productId: product.id,
             type: StockMovementType.PURCHASE_RETURN,
             quantity: line.quantity,
+            actorAdminId: context.adminId,
             referenceType: STOCK_REFERENCE_TYPES.purchaseReturn,
             referenceId: purchaseReturn.id,
             reason: dto.reason,
@@ -351,16 +368,14 @@ export class PurchasesService {
           // Read FOR UPDATE earlier in this transaction, so the resulting quantity
           // is known without another read.
           {
-            productLabel: `${product.name} (purchase return)`,
+            productLabel: msg('purchaseReturn.movementLabel', { name: localizedName(product) }),
             lockedQuantity: product.stockQuantity,
           },
         );
       }
 
-      return purchaseReturn.id;
-    }, STOCK_TRANSACTION_OPTIONS);
-
-    return this.findOneReturn(returnId);
+      return this.findOneReturn(purchaseReturn.id, tx);
+    });
   }
 
   async findReturns(
@@ -396,8 +411,11 @@ export class PurchasesService {
     );
   }
 
-  async findOneReturn(id: string): Promise<PurchaseReturnDetail> {
-    const purchaseReturn = await this.prisma.purchaseReturn.findUnique({
+  async findOneReturn(
+    id: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<PurchaseReturnDetail> {
+    const purchaseReturn = await db.purchaseReturn.findUnique({
       where: { id },
       select: {
         ...this.returnSummarySelect(),
@@ -408,14 +426,14 @@ export class PurchasesService {
             quantity: true,
             unitCost: true,
             lineTotal: true,
-            product: { select: { name: true, sku: true, unit: true } },
+            product: { select: { name: true, nameAr: true, sku: true, unit: true, unitAr: true } },
           },
         },
       },
     });
 
     if (!purchaseReturn) {
-      throw new NotFoundException('مرتجع الشراء غير موجود');
+      throw new NotFoundException(msg('notFound.purchaseReturn'));
     }
 
     return {
@@ -423,9 +441,9 @@ export class PurchasesService {
       items: purchaseReturn.items.map((item) => ({
         id: item.id,
         productId: item.productId,
-        productName: item.product.name,
+        productName: localizedName(item.product),
         productSku: item.product.sku,
-        productUnit: item.product.unit,
+        productUnit: localizedUnit(item.product),
         quantity: item.quantity,
         unitCost: item.unitCost.toString(),
         lineTotal: item.lineTotal.toString(),
@@ -477,7 +495,7 @@ export class PurchasesService {
       totalAmount: true,
       notes: true,
       createdAt: true,
-      supplier: { select: { id: true, name: true } },
+      supplier: { select: { id: true, name: true, nameAr: true } },
       items: { select: { quantity: true } },
       purchaseReturns: { select: { totalAmount: true } },
     } satisfies Prisma.PurchaseSelect;
@@ -491,7 +509,7 @@ export class PurchasesService {
       totalAmount: true,
       reason: true,
       createdAt: true,
-      supplier: { select: { id: true, name: true } },
+      supplier: { select: { id: true, name: true, nameAr: true } },
       items: { select: { quantity: true } },
     } satisfies Prisma.PurchaseReturnSelect;
   }
@@ -502,13 +520,15 @@ export class PurchasesService {
     totalAmount: Prisma.Decimal;
     notes: string | null;
     createdAt: Date;
-    supplier: { id: string; name: string } | null;
+    supplier: { id: string; name: string; nameAr: string | null } | null;
     items: Array<{ quantity: number }>;
     purchaseReturns: Array<{ totalAmount: Prisma.Decimal }>;
   }): PurchaseListItem {
     return {
       id: purchase.id,
-      supplier: purchase.supplier,
+      supplier: purchase.supplier
+        ? { id: purchase.supplier.id, name: localizedName(purchase.supplier) }
+        : null,
       purchaseDate: purchase.purchaseDate,
       totalAmount: purchase.totalAmount.toFixed(2),
       notes: purchase.notes,
@@ -531,13 +551,13 @@ export class PurchasesService {
     totalAmount: Prisma.Decimal;
     reason: string;
     createdAt: Date;
-    supplier: { id: string; name: string } | null;
+    supplier: { id: string; name: string; nameAr: string | null } | null;
     items: Array<{ quantity: number }>;
   }): PurchaseReturnSummary {
     return {
       id: row.id,
       purchaseId: row.purchaseId,
-      supplier: row.supplier,
+      supplier: row.supplier ? { id: row.supplier.id, name: localizedName(row.supplier) } : null,
       returnDate: row.returnDate,
       totalAmount: row.totalAmount.toFixed(2),
       reason: row.reason,

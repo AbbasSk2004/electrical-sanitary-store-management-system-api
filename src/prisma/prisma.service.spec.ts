@@ -22,6 +22,16 @@ describe('Prisma health and readiness', () => {
     await prisma.$disconnect();
   });
 
+  it('refuses startup on a reachable database with incomplete migrations', async () => {
+    jest.spyOn(prisma, '$connect').mockResolvedValue();
+    const read = jest
+      .spyOn(prisma, '$queryRaw')
+      .mockResolvedValueOnce([{ '?column?': 1 }])
+      .mockResolvedValueOnce([{ ready: false }]);
+    await expect(prisma.onModuleInit()).rejects.toThrow('Check migration status');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('runs SELECT 1 with bounded transaction acquisition and execution', async () => {
     const queryRaw = jest.fn().mockResolvedValue([{ '?column?': 1 }]);
     transaction.mockImplementation((operation) => operation({ $queryRaw: queryRaw }));

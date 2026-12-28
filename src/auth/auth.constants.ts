@@ -1,3 +1,5 @@
+import type { MessageKey } from '../common/i18n/messages';
+
 /**
  * Authentication constants.
  *
@@ -27,4 +29,4 @@ export const CSRF_HEADER_NAME = 'x-csrf-token';
 export const JWT_STRATEGY_NAME = 'admin-jwt';
 
 /** Sent for every failed credential check — never reveals whether the user exists. */
-export const GENERIC_LOGIN_FAILURE_MESSAGE = 'اسم المستخدم أو كلمة المرور غير صحيحة';
+export const GENERIC_LOGIN_FAILURE_MESSAGE: MessageKey = 'auth.invalidCredentials';

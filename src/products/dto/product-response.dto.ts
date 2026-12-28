@@ -5,13 +5,21 @@ import { StockStatusValue } from '../../common/utils/stock-status.util';
 /** A product as it appears in an admin list or table. */
 export interface ProductListItem {
   id: string;
+  /** Display name in the request's language (English by default). */
   name: string;
+  /** Arabic translation, when set — always present in admin responses for editing. */
+  nameEn: string;
+  nameAr: string | null;
   slug: string;
   sku: string | null;
   brand: string | null;
+  /** Display unit in the request's language. */
   unit: string;
+  /** Arabic unit translation, when set. */
+  unitEn: string;
+  unitAr: string | null;
   isActive: boolean;
-  category: { id: string; name: string } | null;
+  category: { id: string; name: string; nameAr: string | null } | null;
   /** Decimal strings — see the note in `inventory-response.dto.ts`. */
   costPrice: string;
   sellingPrice: string;
@@ -40,7 +48,11 @@ export interface ProductImageItem {
 }
 
 export interface ProductDetail extends ProductListItem {
+  /** Display description in the request's language. */
   description: string | null;
+  /** Arabic description translation, when set. */
+  descriptionEn: string | null;
+  descriptionAr: string | null;
   images: ProductImageItem[];
 }
 

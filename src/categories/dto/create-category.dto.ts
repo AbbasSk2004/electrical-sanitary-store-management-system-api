@@ -10,40 +10,55 @@ import {
 } from 'class-validator';
 
 import { toNumberOrUndefined, trimOrUndefined } from '../../common/utils/transform.util';
+import { v } from '../../common/i18n/message.helper';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 export class CreateCategoryDto {
   @Transform(trim)
-  @IsString({ message: 'الاسم يجب أن يكون نصاً' })
+  @IsString({ message: v('validation.nameMustBeString') })
   // Rejects a name that is empty or only whitespace — the `Transform` above has
   // already trimmed it, so `"   "` arrives here as `""`.
-  @IsNotEmpty({ message: 'الاسم مطلوب' })
-  @MaxLength(100, { message: 'الاسم طويل جداً (الحد 100 حرف)' })
+  @IsNotEmpty({ message: v('validation.nameRequired') })
+  @MaxLength(100, { message: v('validation.nameTooLong100') })
   name!: string;
+
+  /** Arabic translation of the name (optional; falls back to `name`). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(100, { message: v('validation.nameTooLong100') })
+  nameAr?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)
   @IsString()
-  @MaxLength(2000, { message: 'الوصف طويل جداً (الحد 2000 حرف)' })
+  @MaxLength(2000, { message: v('validation.descriptionTooLong2000') })
   description?: string;
+
+  /** Arabic translation of the description (optional). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(2000, { message: v('validation.descriptionTooLong2000') })
+  descriptionAr?: string;
 
   /** Optional category image. Images are stored in object storage; only the URL is persisted. */
   @IsOptional()
   @Transform(trimOrUndefined)
   @IsString()
-  @MaxLength(500, { message: 'رابط الصورة طويل جداً (الحد 500 حرف)' })
+  @MaxLength(500, { message: v('validation.imageUrlTooLong') })
   imageUrl?: string;
 
   /** Sets the display order on the storefront; lower comes first. */
   @IsOptional()
   @Transform(toNumberOrUndefined)
-  @IsInt({ message: 'يجب أن يكون ترتيب العرض عدداً صحيحاً' })
-  @Min(0, { message: 'الحد الأدنى لترتيب العرض صفر' })
+  @IsInt({ message: v('validation.sortOrderInt') })
+  @Min(0, { message: v('validation.sortOrderMin') })
   sortOrder?: number;
 
   @IsOptional()
-  @IsBoolean({ message: 'حالة التفعيل يجب أن تكون صحيحاً أو خاطئاً' })
+  @IsBoolean({ message: v('validation.isActiveBoolean') })
   isActive?: boolean;
 }

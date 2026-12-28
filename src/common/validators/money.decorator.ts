@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import { registerDecorator, ValidationOptions } from 'class-validator';
+import { msg } from '../i18n/message.helper';
 
 /**
  * Money input validation.
@@ -13,11 +14,8 @@ import { registerDecorator, ValidationOptions } from 'class-validator';
  *     number of places — including `NaN`, `Infinity`, `1e5`, `-3`, `.5` and
  *     `12,50`, all of which would otherwise reach the database as garbage;
  *   • reject amounts that exceed the column's capacity, so a typo fails at the
- *     edge instead of silently truncating in MySQL.
+ *     edge instead of silently overflowing a PostgreSQL NUMERIC column.
  */
-
-/** `DECIMAL(12,2)` holds at most 9,999,999,999.99 — proof against a slipped digit. */
-const MAX_MONEY = '9999999999.99';
 
 export interface MoneyFieldOptions {
   /** Allow `0` (e.g. an optional cost). Defaults to `false` — amounts must be positive. */
@@ -41,17 +39,10 @@ function isValidMoneyValue(value: unknown, allowZero: boolean, scale: number): b
     return false;
   }
 
-  if (value.includes('.') && value.split('.')[1].length > scale) {
-    return false;
-  }
-
-  if (Number(value) > Number(MAX_MONEY)) {
-    return false;
-  }
-
-  if (!allowZero && Number(value) <= 0) {
-    return false;
-  }
+  // DECIMAL(12, scale) has 12 - scale whole digits. Avoid float coercion.
+  const whole = value.split('.')[0].replace(/^0+/, '');
+  if (whole.length > 12 - scale) return false;
+  if (!allowZero && !/[1-9]/.test(value)) return false;
 
   return true;
 }
@@ -72,9 +63,10 @@ export function IsMoney(options: MoneyFieldOptions = {}): PropertyDecorator {
       validator: {
         validate: (value: unknown) => isValidMoneyValue(value, allowZero, scale),
         defaultMessage: () =>
-          allowZero
-            ? `$property must be zero or a positive amount with at most ${scale} decimal places`
-            : `$property must be a positive amount with at most ${scale} decimal places`,
+          msg(allowZero ? 'validation.moneyNonnegative' : 'validation.moneyPositive', {
+            whole: 12 - scale,
+            scale,
+          }),
       },
     });
   };

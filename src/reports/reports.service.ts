@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { localizedDescription, localizedName, localizedUnit } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
 import { money } from '../common/utils/money.util';
 import { ExpensesService } from '../expenses/expenses.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -65,31 +67,34 @@ export class ReportsService {
    * earned no revenue and carried no cost — and its cost is reversed at the figure
    * originally booked, so the arithmetic stays consistent.
    */
-  async getProfitReport(query: OptionalReportPeriodDto): Promise<ProfitReport> {
+  private async salesSummary(query: OptionalReportPeriodDto) {
     const saleFilter = this.saleDateFilter(query);
     const returnFilter = this.saleReturnDateFilter(query);
 
     const [salesAggregate, saleItemsAggregate, returnsAggregate, returnItemsAggregate] =
-      await Promise.all([
-        this.prisma.sale.aggregate({
-          where: saleFilter,
-          _sum: { totalAmount: true },
-          _count: { _all: true },
-        }),
-        this.prisma.saleItem.aggregate({
-          where: { sale: saleFilter },
-          _sum: { cogsLineTotal: true, quantity: true },
-        }),
-        this.prisma.saleReturn.aggregate({
-          where: returnFilter,
-          _sum: { totalAmount: true },
-          _count: { _all: true },
-        }),
-        this.prisma.saleReturnItem.aggregate({
-          where: { saleReturn: returnFilter },
-          _sum: { cogsLineTotal: true, quantity: true },
-        }),
-      ]);
+      await this.prisma.$transaction(
+        [
+          this.prisma.sale.aggregate({
+            where: saleFilter,
+            _sum: { totalAmount: true },
+            _count: { _all: true },
+          }),
+          this.prisma.saleItem.aggregate({
+            where: { sale: saleFilter },
+            _sum: { cogsLineTotal: true, quantity: true },
+          }),
+          this.prisma.saleReturn.aggregate({
+            where: returnFilter,
+            _sum: { totalAmount: true },
+            _count: { _all: true },
+          }),
+          this.prisma.saleReturnItem.aggregate({
+            where: { saleReturn: returnFilter },
+            _sum: { cogsLineTotal: true, quantity: true },
+          }),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
 
     const grossSales = money(salesAggregate._sum.totalAmount ?? 0);
     const salesReturns = money(returnsAggregate._sum.totalAmount ?? 0);
@@ -101,96 +106,49 @@ export class ReportsService {
       ),
     );
 
-    const grossProfit = money(netSales.sub(cogs));
-    const expenses = await this.expenses.getTotal(query.from, query.to);
-    const netProfit = money(grossProfit.sub(expenses));
-
-    const returnsMovedStock = returnItemsAggregate._sum.quantity ?? 0;
-    const unitsSold = (saleItemsAggregate._sum.quantity ?? 0) - returnsMovedStock;
-
+    const saleCount = salesAggregate._count._all;
+    const grossUnitsSold = saleItemsAggregate._sum.quantity ?? 0;
+    const unitsReturned = returnItemsAggregate._sum.quantity ?? 0;
     return {
       period: { from: query.from ?? null, to: query.to ?? null },
       grossSales: grossSales.toFixed(2),
       salesReturns: salesReturns.toFixed(2),
       netSales: netSales.toFixed(2),
       cogs: cogs.toFixed(2),
-      grossProfit: grossProfit.toFixed(2),
+      grossProfit: money(netSales.sub(cogs)).toFixed(2),
+      saleCount,
+      returnCount: returnsAggregate._count._all,
+      grossUnitsSold,
+      unitsReturned,
+      unitsSold: grossUnitsSold - unitsReturned,
+      averageSaleValue: saleCount === 0 ? '0.00' : money(grossSales.div(saleCount)).toFixed(2),
+    };
+  }
+
+  async getProfitReport(query: OptionalReportPeriodDto): Promise<ProfitReport> {
+    const [summary, expenses] = await Promise.all([
+      this.salesSummary(query),
+      this.expenses.getTotal(query.from, query.to),
+    ]);
+    const grossProfit = money(summary.grossProfit);
+    const netSales = money(summary.netSales);
+    const netProfit = money(grossProfit.sub(expenses));
+    return {
+      ...summary,
       expenses: expenses.toFixed(2),
       netProfit: netProfit.toFixed(2),
       grossMarginPercent: this.percentOf(grossProfit, netSales),
       netMarginPercent: this.percentOf(netProfit, netSales),
-      saleCount: salesAggregate._count._all,
-      returnCount: returnsAggregate._count._all,
-      unitsSold,
-      hasSales: !grossSales.isZero(),
+      hasSales: !netSales.isZero(),
     };
   }
 
-  // ── Sales ─────────────────────────────────────────────────────────────────
-
   async getSalesReport(query: OptionalReportPeriodDto): Promise<SalesReport> {
-    const saleFilter = this.saleDateFilter(query);
-    const returnFilter = this.saleReturnDateFilter(query);
-
-    const [salesAggregate, saleItemsAggregate, returnsAggregate, returnItemsAggregate, daily] =
-      await Promise.all([
-        this.prisma.sale.aggregate({
-          where: saleFilter,
-          _sum: { totalAmount: true },
-          _count: { _all: true },
-        }),
-        this.prisma.saleItem.aggregate({
-          where: { sale: saleFilter },
-          _sum: { cogsLineTotal: true, quantity: true },
-        }),
-        this.prisma.saleReturn.aggregate({
-          where: returnFilter,
-          _sum: { totalAmount: true },
-          _count: { _all: true },
-        }),
-        this.prisma.saleReturnItem.aggregate({
-          where: { saleReturn: returnFilter },
-          _sum: { quantity: true, cogsLineTotal: true },
-        }),
-        this.dailySeries(query, 'sales'),
-      ]);
-
-    const grossSales = money(salesAggregate._sum.totalAmount ?? 0);
-    const salesReturns = money(returnsAggregate._sum.totalAmount ?? 0);
-    const netSales = money(grossSales.sub(salesReturns));
-
-    // COGS must be netted the same way revenue is. Subtracting returned revenue
-    // while keeping the returned goods' cost would understate gross profit by
-    // exactly the cost of everything that came back — and would disagree with the
-    // profit report for the same period.
-    const cogs = money(
-      (saleItemsAggregate._sum.cogsLineTotal ?? new Prisma.Decimal(0)).sub(
-        returnItemsAggregate._sum.cogsLineTotal ?? new Prisma.Decimal(0),
-      ),
-    );
-    const saleCount = salesAggregate._count._all;
-
-    const dailyReturns = await this.dailySeries(query, 'sale_returns');
-    const returnsByDay = new Map(dailyReturns.map((row) => [row.date, row.sales]));
-
-    return {
-      period: { from: query.from ?? null, to: query.to ?? null },
-      saleCount,
-      grossSales: grossSales.toFixed(2),
-      returnCount: returnsAggregate._count._all,
-      salesReturns: salesReturns.toFixed(2),
-      netSales: netSales.toFixed(2),
-      unitsSold: saleItemsAggregate._sum.quantity ?? 0,
-      unitsReturned: returnItemsAggregate._sum.quantity ?? 0,
-      cogs: cogs.toFixed(2),
-      grossProfit: money(netSales.sub(cogs)).toFixed(2),
-      averageSaleValue: saleCount === 0 ? '0.00' : money(grossSales.div(saleCount)).toFixed(2),
-      daily: daily.map((row) => ({
-        date: row.date,
-        sales: row.sales,
-        returns: returnsByDay.get(row.date) ?? '0.00',
-      })),
-    };
+    const [summary, daily] = await Promise.all([
+      this.salesSummary(query),
+      this.dailyActivity(query, 'sales'),
+    ]);
+    return { ...summary, daily };
   }
 
   // ── Purchases ─────────────────────────────────────────────────────────────
@@ -221,18 +179,20 @@ export class ReportsService {
           _sum: { totalAmount: true },
           _count: { _all: true },
         }),
-        this.dailySeries(query, 'purchases'),
+        this.dailyActivity(query, 'purchases'),
       ]);
 
     const [suppliers, byProduct] = await Promise.all([
       this.prisma.supplier.findMany({
         where: { id: { in: bySupplierRows.map((row) => row.supplierId) } },
-        select: { id: true, name: true },
+        select: { id: true, name: true, nameAr: true },
       }),
       this.buildPurchaseProductBreakdown(purchaseFilter),
     ]);
 
-    const supplierNameById = new Map(suppliers.map((supplier) => [supplier.id, supplier.name]));
+    const supplierNameById = new Map(
+      suppliers.map((supplier) => [supplier.id, localizedName(supplier)]),
+    );
 
     const totalPurchases = money(purchaseAggregate._sum.totalAmount ?? 0);
     const totalReturns = money(returnAggregate._sum.totalAmount ?? 0);
@@ -248,13 +208,13 @@ export class ReportsService {
       bySupplier: bySupplierRows
         .map((row) => ({
           supplierId: row.supplierId,
-          supplierName: supplierNameById.get(row.supplierId) ?? 'مورّد غير معروف',
+          supplierName: supplierNameById.get(row.supplierId) ?? msg('report.unknownSupplier'),
           total: money(row._sum.totalAmount ?? 0).toFixed(2),
           purchaseCount: row._count._all,
         }))
         .sort((a, b) => new Prisma.Decimal(b.total).comparedTo(a.total)),
       byProduct,
-      daily: daily.map((row) => ({ date: row.date, purchases: row.sales })),
+      daily: daily.map((row) => ({ date: row.date, purchases: row.sales, returns: row.returns })),
     };
   }
 
@@ -281,7 +241,14 @@ export class ReportsService {
       this.inventory.getLowStockProducts(REPORT_RANKING_LIMIT),
       this.prisma.product.findMany({
         where: { isActive: true, stockQuantity: { lte: 0 } },
-        select: { id: true, name: true, sku: true, stockQuantity: true, minimumStock: true },
+        select: {
+          id: true,
+          name: true,
+          nameAr: true,
+          sku: true,
+          stockQuantity: true,
+          minimumStock: true,
+        },
         orderBy: { name: 'asc' },
         take: REPORT_RANKING_LIMIT,
       }),
@@ -318,7 +285,7 @@ export class ReportsService {
       })),
       outOfStock: outOfStock.map((item) => ({
         id: item.id,
-        name: item.name,
+        name: localizedName(item),
         sku: item.sku,
         stockQuantity: item.stockQuantity,
         minimumStock: item.minimumStock,
@@ -370,6 +337,7 @@ export class ReportsService {
       from: query.chartFrom,
       to: query.chartTo,
       utcOffsetMinutes: query.utcOffsetMinutes,
+      timeZone: query.timeZone,
     };
 
     const [
@@ -381,7 +349,7 @@ export class ReportsService {
       recentSales,
       recentPurchases,
       recentExpenses,
-      recentSalesAggregate,
+      periodReturnsAggregate,
       periodPurchasesAggregate,
     ] = await Promise.all([
       this.getProfitReport(periodQuery),
@@ -404,7 +372,7 @@ export class ReportsService {
           id: true,
           purchaseDate: true,
           totalAmount: true,
-          supplier: { select: { name: true } },
+          supplier: { select: { name: true, nameAr: true } },
           items: { select: { quantity: true } },
         },
         orderBy: { purchaseDate: 'desc' },
@@ -416,14 +384,15 @@ export class ReportsService {
           expenseDate: true,
           amount: true,
           description: true,
-          expenseCategory: { select: { name: true } },
+          descriptionAr: true,
+          expenseCategory: { select: { name: true, nameAr: true } },
         },
         orderBy: { expenseDate: 'desc' },
         take: RECENT_ACTIVITY_LIMIT,
       }),
-      this.prisma.sale.aggregate({
-        where: this.saleDateFilter(periodQuery),
-        _count: { _all: true },
+      this.prisma.purchaseReturn.aggregate({
+        where: this.purchaseReturnDateFilter(periodQuery),
+        _sum: { totalAmount: true },
       }),
       this.prisma.purchase.aggregate({
         where: this.purchaseDateFilter(periodQuery),
@@ -431,17 +400,23 @@ export class ReportsService {
       }),
     ]);
 
+    const purchases = money(periodPurchasesAggregate._sum.totalAmount ?? 0);
+    const purchaseReturns = money(periodReturnsAggregate._sum.totalAmount ?? 0);
     return {
       period: { from: query.from, to: query.to },
       chartPeriod: { from: query.chartFrom, to: query.chartTo },
       cards: {
         sales: profit.grossSales,
-        purchases: money(periodPurchasesAggregate._sum.totalAmount ?? 0).toFixed(2),
+        salesReturns: profit.salesReturns,
+        netSales: profit.netSales,
+        purchases: purchases.toFixed(2),
+        purchaseReturns: purchaseReturns.toFixed(2),
+        netPurchases: purchases.sub(purchaseReturns).toFixed(2),
         expenses: profit.expenses,
         cogs: profit.cogs,
         grossProfit: profit.grossProfit,
         netProfit: profit.netProfit,
-        saleCount: recentSalesAggregate._count._all,
+        saleCount: profit.saleCount,
       },
       inventory: {
         totalProducts: inventory.totalProducts,
@@ -471,15 +446,15 @@ export class ReportsService {
         id: purchase.id,
         purchaseDate: purchase.purchaseDate,
         totalAmount: purchase.totalAmount.toFixed(2),
-        supplierName: purchase.supplier?.name ?? null,
+        supplierName: purchase.supplier ? localizedName(purchase.supplier) : null,
         totalUnits: purchase.items.reduce((total, item) => total + item.quantity, 0),
       })),
       recentExpenses: recentExpenses.map((expense) => ({
         id: expense.id,
         expenseDate: expense.expenseDate,
         amount: expense.amount.toFixed(2),
-        description: expense.description,
-        categoryName: expense.expenseCategory?.name ?? null,
+        description: localizedDescription(expense) ?? '',
+        categoryName: expense.expenseCategory ? localizedName(expense.expenseCategory) : null,
       })),
     };
   }
@@ -487,8 +462,8 @@ export class ReportsService {
   /** The dashboard trend: sales, purchases and expenses per local day. */
   private async buildDashboardChart(query: OptionalReportPeriodDto): Promise<DailySeriesPoint[]> {
     const [sales, purchases, expenses] = await Promise.all([
-      this.dailySeries(query, 'sales'),
-      this.dailySeries(query, 'purchases'),
+      this.dailyActivity(query, 'sales'),
+      this.dailyActivity(query, 'purchases'),
       this.dailySeries(query, 'expenses'),
     ]);
 
@@ -503,6 +478,8 @@ export class ReportsService {
         date,
         sales: '0.00',
         purchases: '0.00',
+        netSales: '0.00',
+        netPurchases: '0.00',
         expenses: '0.00',
       };
       byDate.set(date, created);
@@ -511,9 +488,11 @@ export class ReportsService {
 
     for (const row of sales) {
       ensure(row.date).sales = row.sales;
+      ensure(row.date).netSales = money(row.sales).sub(row.returns).toFixed(2);
     }
     for (const row of purchases) {
       ensure(row.date).purchases = row.sales;
+      ensure(row.date).netPurchases = money(row.sales).sub(row.returns).toFixed(2);
     }
     for (const row of expenses) {
       ensure(row.date).expenses = row.sales;
@@ -522,45 +501,49 @@ export class ReportsService {
     return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  /** Best sellers by units moved, with the profit they actually produced. */
+  /** Rank after reversals, so a returned bestseller cannot displace a net seller. */
   async getTopSellingProducts(
     query: OptionalReportPeriodDto,
     limit = TOP_PRODUCT_LIMIT,
   ): Promise<TopSellingProduct[]> {
-    const grouped = await this.prisma.saleItem.groupBy({
-      by: ['productId'],
-      where: { sale: this.saleDateFilter(query) },
-      _sum: { quantity: true, lineTotal: true, cogsLineTotal: true },
-      orderBy: { _sum: { lineTotal: 'desc' } },
-      take: limit,
-    });
-
-    if (grouped.length === 0) {
-      return [];
-    }
-
-    const products = await this.prisma.product.findMany({
-      where: { id: { in: grouped.map((row) => row.productId) } },
-      select: { id: true, name: true, sku: true, unit: true },
-    });
-    const productById = new Map(products.map((product) => [product.id, product]));
-
-    return grouped.map((row) => {
-      const product = productById.get(row.productId);
-      const revenue = money(row._sum.lineTotal ?? 0);
-      const cogs = money(row._sum.cogsLineTotal ?? 0);
-
-      return {
-        productId: row.productId,
-        name: product?.name ?? 'منتج محذوف',
-        sku: product?.sku ?? null,
-        unit: product?.unit ?? 'قطعة',
-        unitsSold: row._sum.quantity ?? 0,
-        revenue: revenue.toFixed(2),
-        cogs: cogs.toFixed(2),
-        grossProfit: money(revenue.sub(cogs)).toFixed(2),
-      };
-    });
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        productId: string;
+        sku: string | null;
+        name: string;
+        nameAr: string | null;
+        unit: string;
+        unitAr: string | null;
+        units: bigint;
+        revenue: Prisma.Decimal;
+        cogs: Prisma.Decimal;
+      }>
+    >`
+      WITH flows AS (
+        SELECT i.product_id, i.quantity, i.line_total, i.cogs_line_total
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id
+        ${this.periodClause(Prisma.sql`s.sale_date`, query)}
+        UNION ALL
+        SELECT i.product_id, -i.quantity, -i.line_total, -i.cogs_line_total
+        FROM sale_return_items i JOIN sale_returns r ON r.id = i.sale_return_id
+        ${this.periodClause(Prisma.sql`r.return_date`, query)}
+      )
+      SELECT p.id AS "productId", p.sku, p.name, p.name_ar AS "nameAr", p.unit, p.unit_ar AS "unitAr",
+             sum(f.quantity) AS units, sum(f.line_total) AS revenue, sum(f.cogs_line_total) AS cogs
+      FROM flows f JOIN products p ON p.id = f.product_id
+      GROUP BY p.id HAVING sum(f.quantity) > 0
+      ORDER BY units DESC, revenue DESC, p.id ASC LIMIT ${limit}
+    `;
+    return rows.map((row) => ({
+      productId: row.productId,
+      name: localizedName(row),
+      sku: row.sku,
+      unit: localizedUnit(row),
+      unitsSold: Number(row.units),
+      revenue: money(row.revenue).toFixed(2),
+      cogs: money(row.cogs).toFixed(2),
+      grossProfit: money(row.revenue).sub(row.cogs).toFixed(2),
+    }));
   }
 
   private async buildPurchaseProductBreakdown(
@@ -580,95 +563,82 @@ export class ReportsService {
 
     const products = await this.prisma.product.findMany({
       where: { id: { in: grouped.map((row) => row.productId) } },
-      select: { id: true, name: true, sku: true, unit: true },
+      select: { id: true, name: true, nameAr: true, sku: true, unit: true, unitAr: true },
     });
     const productById = new Map(products.map((product) => [product.id, product]));
 
-    return grouped.map((row) => ({
-      productId: row.productId,
-      name: productById.get(row.productId)?.name ?? 'منتج محذوف',
-      sku: productById.get(row.productId)?.sku ?? null,
-      unit: productById.get(row.productId)?.unit ?? 'قطعة',
-      unitsPurchased: row._sum.quantity ?? 0,
-      total: money(row._sum.lineTotal ?? 0).toFixed(2),
-    }));
+    return grouped.map((row) => {
+      const product = productById.get(row.productId);
+      return {
+        productId: row.productId,
+        name: product ? localizedName(product) : msg('report.deletedProduct'),
+        sku: product?.sku ?? null,
+        unit: product ? localizedUnit(product) : msg('report.defaultUnit'),
+        unitsPurchased: row._sum.quantity ?? 0,
+        total: money(row._sum.lineTotal ?? 0).toFixed(2),
+      };
+    });
   }
 
-  /**
-   * Rows per local day for one table.
-   *
-   * `table` is interpolated into the SQL and therefore must never come from user
-   * input — it is a private parameter with a closed set of call sites, which is why
-   * the signature is not exported.
-   */
+  private async dailyActivity(query: OptionalReportPeriodDto, kind: 'sales' | 'purchases') {
+    const [gross, returns] = await Promise.all([
+      this.dailySeries(query, kind),
+      this.dailySeries(query, kind === 'sales' ? 'sale_returns' : 'purchase_returns'),
+    ]);
+    const days = new Map(gross.map((row) => [row.date, { ...row, returns: '0.00' }]));
+    for (const row of returns) {
+      const day = days.get(row.date) ?? { date: row.date, sales: '0.00', returns: '0.00' };
+      day.returns = row.sales;
+      days.set(day.date, day);
+    }
+    return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  private periodClause(column: Prisma.Sql, query: OptionalReportPeriodDto): Prisma.Sql {
+    this.validateRange(query);
+    const conditions: Prisma.Sql[] = [];
+    if (query.from)
+      conditions.push(Prisma.sql`${column} >= ${new Date(query.from).toISOString()}::timestamp`);
+    if (query.to)
+      conditions.push(Prisma.sql`${column} <= ${new Date(query.to).toISOString()}::timestamp`);
+    return conditions.length ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
+  }
+
+  // Only these static table and column fragments are selectable. Dates and
+  // zone names remain bound parameters. Legacy clients can send a fixed offset.
   private async dailySeries(
     query: OptionalReportPeriodDto,
-    table: 'sales' | 'purchases' | 'expenses' | 'sale_returns',
+    table: 'sales' | 'purchases' | 'expenses' | 'sale_returns' | 'purchase_returns',
   ): Promise<Array<{ date: string; sales: string }>> {
-    const config: Record<
-      typeof table,
-      { dateColumn: string; amountColumn: string; fromColumn: string; fromTable: string }
-    > = {
-      sales: {
-        dateColumn: 'sale_date',
-        amountColumn: 'total_amount',
-        fromColumn: 'sale_date',
-        fromTable: 'sales',
-      },
-      purchases: {
-        dateColumn: 'purchase_date',
-        amountColumn: 'total_amount',
-        fromColumn: 'purchase_date',
-        fromTable: 'purchases',
-      },
-      expenses: {
-        dateColumn: 'expense_date',
-        amountColumn: 'amount',
-        fromColumn: 'expense_date',
-        fromTable: 'expenses',
-      },
-      sale_returns: {
-        dateColumn: 'return_date',
-        amountColumn: 'total_amount',
-        fromColumn: 'return_date',
-        fromTable: 'sale_returns',
-      },
-    };
-
-    const { dateColumn, amountColumn, fromColumn, fromTable } = config[table];
-    const offsetMinutes = query.utcOffsetMinutes ?? 0;
-
-    const conditions: Prisma.Sql[] = [];
-    if (query.from) {
-      conditions.push(
-        Prisma.sql`${Prisma.raw(`"${fromTable}"."${fromColumn}"`)} >= ${new Date(query.from)}`,
-      );
-    }
-    if (query.to) {
-      conditions.push(
-        Prisma.sql`${Prisma.raw(`"${fromTable}"."${fromColumn}"`)} <= ${new Date(query.to)}`,
-      );
-    }
-
-    const whereClause =
-      conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
-
-    const rows = await this.prisma.$queryRaw<DailyAggregateRow[]>(Prisma.sql`
-      SELECT TO_CHAR(${Prisma.raw(`"${fromTable}"."${dateColumn}"`)} + ${offsetMinutes} * INTERVAL '1 minute', 'YYYY-MM-DD') AS day,
-             COALESCE(SUM(${Prisma.raw(`"${fromTable}"."${amountColumn}"`)}), 0) AS total
-      FROM ${Prisma.raw(`"${fromTable}"`)}
-      ${whereClause}
-      GROUP BY day
-      ORDER BY day ASC
-    `);
-
+    const date = {
+      sales: Prisma.sql`sale_date`,
+      purchases: Prisma.sql`purchase_date`,
+      expenses: Prisma.sql`expense_date`,
+      sale_returns: Prisma.sql`return_date`,
+      purchase_returns: Prisma.sql`return_date`,
+    }[table];
+    const amount = table === 'expenses' ? Prisma.sql`amount` : Prisma.sql`total_amount`;
+    const local = query.timeZone
+      ? Prisma.sql`(${date} AT TIME ZONE 'UTC') AT TIME ZONE ${query.timeZone}`
+      : Prisma.sql`${date} + ${query.utcOffsetMinutes ?? 0} * INTERVAL '1 minute'`;
+    const rows = await this.prisma.$queryRaw<DailyAggregateRow[]>`
+      SELECT to_char(${local}, 'YYYY-MM-DD') AS day, sum(${amount}) AS total
+      FROM ${Prisma.raw(table)}
+      ${this.periodClause(date, query)}
+      GROUP BY day ORDER BY day
+    `;
     return rows.map((row) => ({
       date: this.toDateString(row.day),
       sales: money(row.total ?? 0).toFixed(2),
     }));
   }
 
-  /** Keep calendar-day responses independent of the driver's date parser. */
+  private validateRange(query: OptionalReportPeriodDto) {
+    if (query.from && query.to && new Date(query.from) > new Date(query.to)) {
+      throw new BadRequestException(msg('report.invalidRange'));
+    }
+  }
+
   private toDateString(value: string | Date): string {
     if (typeof value === 'string') {
       return value.slice(0, 10);
@@ -716,6 +686,7 @@ export class ReportsService {
     field: 'saleDate' | 'returnDate' | 'purchaseDate' | 'createdAt',
     query: OptionalReportPeriodDto,
   ): T {
+    this.validateRange(query);
     if (!query.from && !query.to) {
       return {} as T;
     }

@@ -1,3 +1,4 @@
+import { documentTotal, runStockWrite, type StockWriteContext } from '../inventory/stock-write';
 import {
   BadRequestException,
   ConflictException,
@@ -6,16 +7,21 @@ import {
 } from '@nestjs/common';
 import { Prisma, StockMovementType } from '@prisma/client';
 
-import {
-  STOCK_REFERENCE_TYPES,
-  STOCK_TRANSACTION_OPTIONS,
-} from '../common/constants/stock.constants';
+import { STOCK_REFERENCE_TYPES } from '../common/constants/stock.constants';
 import {
   buildPaginatedResult,
   PaginatedResult,
   paginationSkip,
 } from '../common/dto/pagination.dto';
-import { lineAmount, money, sumMoney } from '../common/utils/money.util';
+import { localizedName, localizedUnit } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
+import {
+  lineAmount,
+  lineReturns,
+  reversalAmount,
+  money,
+  sumMoney,
+} from '../common/utils/money.util';
 import { LockedProduct, StockLedgerService } from '../inventory/stock-ledger.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListSaleReturnsQueryDto, ListSalesQueryDto } from './dto/list-sales-query.dto';
@@ -56,14 +62,12 @@ export class SalesService {
     private readonly stockLedger: StockLedgerService,
   ) {}
 
-  async create(dto: CreateSaleDto): Promise<SaleCreationResult> {
-    const result = await this.prisma.$transaction(async (tx) => {
+  async create(dto: CreateSaleDto, context: StockWriteContext = {}): Promise<SaleCreationResult> {
+    return runStockWrite(this.prisma, context, ['sale', dto], async (tx) => {
       const requestedIds = dto.items.map((item) => item.productId);
 
       if (new Set(requestedIds).size !== requestedIds.length) {
-        throw new BadRequestException(
-          'لا يمكن أن يظهر المنتج نفسه في أكثر من بند في عملية البيع. اجمع الكميات في بند واحد.',
-        );
+        throw new BadRequestException(msg('sale.duplicateProduct'));
       }
 
       const lockedProducts = await this.stockLedger.lockProductsForStockChange(tx, requestedIds);
@@ -71,9 +75,7 @@ export class SalesService {
 
       const missing = requestedIds.filter((id) => !productById.has(id));
       if (missing.length > 0) {
-        throw new BadRequestException(
-          `تعذّر العثور على منتج واحد أو أكثر (${missing.length} مفقود).`,
-        );
+        throw new BadRequestException(msg('sale.productsMissing', { count: missing.length }));
       }
 
       // Validate every line before writing anything. A failure halfway through
@@ -85,13 +87,17 @@ export class SalesService {
         const product = productById.get(item.productId) as LockedProduct;
 
         if (!product.isActive) {
-          stockProblems.push(`«${product.name}» معطّل ولا يمكن بيعه.`);
+          stockProblems.push(msg('sale.productInactive', { name: localizedName(product) }));
           continue;
         }
 
         if (item.quantity > product.stockQuantity) {
           stockProblems.push(
-            `المتوفر ${product.stockQuantity} × «${product.name}»، والمطلوب ${item.quantity}.`,
+            msg('sale.insufficientStock', {
+              available: product.stockQuantity,
+              name: localizedName(product),
+              requested: item.quantity,
+            }),
           );
         }
       }
@@ -100,7 +106,7 @@ export class SalesService {
         throw new ConflictException(
           stockProblems.length === 1
             ? stockProblems[0]
-            : `لا يمكن إتمام عملية البيع:\n• ${stockProblems.join('\n• ')}`,
+            : msg('sale.cannotComplete', { problems: stockProblems.join('\n• ') }),
         );
       }
 
@@ -114,7 +120,7 @@ export class SalesService {
 
         return {
           productId: product.id,
-          productName: product.name,
+          productName: localizedName(product),
           quantity: item.quantity,
           unitPrice,
           unitCostAtSale,
@@ -123,7 +129,9 @@ export class SalesService {
         };
       });
 
-      const totalAmount = sumMoney(lines.map((line) => line.lineTotal));
+      const totalAmount = documentTotal(lines.map((line) => line.lineTotal));
+      // The entire sale must remain returnable in a single document.
+      documentTotal(lines.map((line) => line.cogsLineTotal));
 
       const sale = await tx.sale.create({
         data: {
@@ -158,17 +166,18 @@ export class SalesService {
             productId: product.id,
             type: StockMovementType.SALE,
             quantity: line.quantity,
+            actorAdminId: context.adminId,
             referenceType: STOCK_REFERENCE_TYPES.sale,
             referenceId: sale.id,
           },
           // `product` was read FOR UPDATE at the top of this transaction, so its
           // quantity is current and the ledger need not read the row back.
-          { productLabel: product.name, lockedQuantity: product.stockQuantity },
+          { productLabel: localizedName(product), lockedQuantity: product.stockQuantity },
         );
       }
 
       return {
-        saleId: sale.id,
+        sale: await this.findOne(sale.id, tx),
         lines: lines.map((line) => ({
           productId: line.productId,
           productName: line.productName,
@@ -178,11 +187,7 @@ export class SalesService {
           lineTotal: line.lineTotal.toString(),
         })),
       };
-    }, STOCK_TRANSACTION_OPTIONS);
-
-    const sale = await this.findOne(result.saleId);
-
-    return { sale, lines: result.lines };
+    });
   }
 
   async findAll(query: ListSalesQueryDto): Promise<PaginatedResult<SaleListItem>> {
@@ -216,8 +221,8 @@ export class SalesService {
     );
   }
 
-  async findOne(id: string): Promise<SaleDetail> {
-    const sale = await this.prisma.sale.findUnique({
+  async findOne(id: string, db: Prisma.TransactionClient = this.prisma): Promise<SaleDetail> {
+    const sale = await db.sale.findUnique({
       where: { id },
       select: {
         ...this.listSelect(),
@@ -230,27 +235,32 @@ export class SalesService {
             unitCostAtSale: true,
             lineTotal: true,
             cogsLineTotal: true,
-            product: { select: { name: true, sku: true, unit: true } },
+            product: { select: { name: true, nameAr: true, sku: true, unit: true, unitAr: true } },
           },
           orderBy: { createdAt: 'asc' },
         },
         returns: {
-          select: this.returnSummarySelect(),
+          select: {
+            ...this.returnSummarySelect(),
+            items: { select: { productId: true, quantity: true, lineTotal: true } },
+          },
           orderBy: { returnDate: 'desc' },
         },
       },
     });
 
     if (!sale) {
-      throw new NotFoundException('عملية البيع غير موجودة');
+      throw new NotFoundException(msg('notFound.sale'));
     }
 
+    const priorReturns = lineReturns(sale.returns);
     const items = sale.items.map((item) => ({
+      ...priorReturns(item.productId),
       id: item.id,
       productId: item.productId,
-      productName: item.product.name,
+      productName: localizedName(item.product),
       productSku: item.product.sku,
-      productUnit: item.product.unit,
+      productUnit: localizedUnit(item.product),
       quantity: item.quantity,
       unitPrice: item.unitPrice.toFixed(2),
       unitCostAtSale: item.unitCostAtSale.toString(),
@@ -302,53 +312,65 @@ export class SalesService {
    * Quantities are limited to what was sold minus what has already come back, so
    * the same item cannot be refunded twice. The original sale is never modified.
    */
-  async createReturn(saleId: string, dto: CreateSaleReturnDto): Promise<SaleReturnDetail> {
-    const returnId = await this.prisma.$transaction(async (tx) => {
+  async createReturn(
+    saleId: string,
+    dto: CreateSaleReturnDto,
+    context: StockWriteContext = {},
+  ): Promise<SaleReturnDetail> {
+    return runStockWrite(this.prisma, context, ['sale-return', saleId, dto], async (tx) => {
+      // Take the parent lock in a separate statement. A waiting return then
+      // reads the preceding commit before it checks quantities or locks products.
+      await tx.$queryRaw`SELECT id FROM "sales" WHERE id = ${saleId} FOR UPDATE`;
       const sale = await tx.sale.findUnique({
         where: { id: saleId },
         select: {
           id: true,
           items: {
-            select: { productId: true, quantity: true, unitPrice: true, unitCostAtSale: true },
+            select: {
+              productId: true,
+              quantity: true,
+              unitPrice: true,
+              unitCostAtSale: true,
+              cogsLineTotal: true,
+            },
           },
         },
       });
 
       if (!sale) {
-        throw new NotFoundException('عملية البيع غير موجودة');
+        throw new NotFoundException(msg('notFound.sale'));
       }
 
       const saleLines = new Map(sale.items.map((item) => [item.productId, item]));
 
       const requestedIds = dto.items.map((item) => item.productId);
       if (new Set(requestedIds).size !== requestedIds.length) {
-        throw new BadRequestException('لا يمكن أن يظهر المنتج نفسه في أكثر من بند في المرتجع.');
+        throw new BadRequestException(msg('saleReturn.duplicateProduct'));
       }
 
       const alreadyReturned = await tx.saleReturnItem.groupBy({
         by: ['productId'],
         where: { saleReturn: { saleId } },
-        _sum: { quantity: true },
+        _sum: { quantity: true, cogsLineTotal: true },
       });
-      const returnedByProduct = new Map(
-        alreadyReturned.map((row) => [row.productId, row._sum.quantity ?? 0]),
-      );
+      const returnedByProduct = new Map(alreadyReturned.map((row) => [row.productId, row._sum]));
 
       for (const item of dto.items) {
         const line = saleLines.get(item.productId);
 
         if (!line) {
-          throw new BadRequestException(
-            'أحد بنود المرتجع يشير إلى منتج غير موجود في عملية البيع هذه.',
-          );
+          throw new BadRequestException(msg('saleReturn.productNotInSale'));
         }
 
-        const available = line.quantity - (returnedByProduct.get(item.productId) ?? 0);
+        const available = line.quantity - (returnedByProduct.get(item.productId)?.quantity ?? 0);
 
         if (item.quantity > available) {
           throw new ConflictException(
-            `لا يمكن إرجاع ${item.quantity} وحدة — المتبقي القابل للإرجاع من هذه العملية ` +
-              `${available} من أصل ${line.quantity}.`,
+            msg('saleReturn.tooMany', {
+              requested: item.quantity,
+              available,
+              original: line.quantity,
+            }),
           );
         }
       }
@@ -356,12 +378,9 @@ export class SalesService {
       const lockedProducts = await this.stockLedger.lockProductsForStockChange(tx, requestedIds);
 
       const lines = dto.items.map((item) => {
-        const saleLine = saleLines.get(item.productId) as {
-          productId: string;
-          quantity: number;
-          unitPrice: Prisma.Decimal;
-          unitCostAtSale: Prisma.Decimal;
-        };
+        const saleLine = saleLines.get(item.productId)!;
+        const prior = returnedByProduct.get(item.productId);
+        const returnedQuantity = prior?.quantity ?? 0;
 
         return {
           productId: item.productId,
@@ -370,12 +389,19 @@ export class SalesService {
           unitPrice: money(saleLine.unitPrice),
           unitCostAtSale: saleLine.unitCostAtSale,
           lineTotal: lineAmount(item.quantity, saleLine.unitPrice),
-          cogsLineTotal: lineAmount(item.quantity, saleLine.unitCostAtSale),
+          cogsLineTotal: reversalAmount(
+            saleLine.unitCostAtSale,
+            saleLine.quantity,
+            saleLine.cogsLineTotal,
+            returnedQuantity,
+            prior?.cogsLineTotal,
+            item.quantity,
+          ),
         };
       });
 
-      const totalAmount = sumMoney(lines.map((line) => line.lineTotal));
-      const cogsAmount = sumMoney(lines.map((line) => line.cogsLineTotal));
+      const totalAmount = documentTotal(lines.map((line) => line.lineTotal));
+      const cogsAmount = documentTotal(lines.map((line) => line.cogsLineTotal));
 
       const saleReturn = await tx.saleReturn.create({
         data: {
@@ -411,16 +437,15 @@ export class SalesService {
           productId: product.id,
           type: StockMovementType.SALE_RETURN,
           quantity: line.quantity,
+          actorAdminId: context.adminId,
           referenceType: STOCK_REFERENCE_TYPES.saleReturn,
           referenceId: saleReturn.id,
           reason: dto.reason,
         });
       }
 
-      return saleReturn.id;
-    }, STOCK_TRANSACTION_OPTIONS);
-
-    return this.findOneReturn(returnId);
+      return this.findOneReturn(saleReturn.id, tx);
+    });
   }
 
   async findReturns(query: ListSaleReturnsQueryDto): Promise<PaginatedResult<SaleReturnSummary>> {
@@ -454,8 +479,11 @@ export class SalesService {
     );
   }
 
-  async findOneReturn(id: string): Promise<SaleReturnDetail> {
-    const saleReturn = await this.prisma.saleReturn.findUnique({
+  async findOneReturn(
+    id: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<SaleReturnDetail> {
+    const saleReturn = await db.saleReturn.findUnique({
       where: { id },
       select: {
         ...this.returnSummarySelect(),
@@ -468,14 +496,14 @@ export class SalesService {
             unitCostAtSale: true,
             lineTotal: true,
             cogsLineTotal: true,
-            product: { select: { name: true, sku: true, unit: true } },
+            product: { select: { name: true, nameAr: true, sku: true, unit: true, unitAr: true } },
           },
         },
       },
     });
 
     if (!saleReturn) {
-      throw new NotFoundException('مرتجع البيع غير موجود');
+      throw new NotFoundException(msg('notFound.saleReturn'));
     }
 
     return {
@@ -483,9 +511,9 @@ export class SalesService {
       items: saleReturn.items.map((item) => ({
         id: item.id,
         productId: item.productId,
-        productName: item.product.name,
+        productName: localizedName(item.product),
         productSku: item.product.sku,
-        productUnit: item.product.unit,
+        productUnit: localizedUnit(item.product),
         quantity: item.quantity,
         unitPrice: item.unitPrice.toFixed(2),
         unitCostAtSale: item.unitCostAtSale.toString(),

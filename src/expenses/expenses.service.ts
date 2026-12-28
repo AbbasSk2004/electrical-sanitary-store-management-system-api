@@ -11,6 +11,8 @@ import {
   PaginatedResult,
   paginationSkip,
 } from '../common/dto/pagination.dto';
+import { localizedDescription, localizedName } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
 import { money, sumMoney } from '../common/utils/money.util';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -52,11 +54,11 @@ export class ExpensesService {
     });
 
     if (existing) {
-      throw new ConflictException(`يوجد تصنيف مصاريف بالاسم «${dto.name}» مسبقاً`);
+      throw new ConflictException(msg('expenseCategory.duplicate', { name: dto.name }));
     }
 
     const category = await this.prisma.expenseCategory.create({
-      data: { name: dto.name, isActive: dto.isActive ?? true },
+      data: { name: dto.name, nameAr: dto.nameAr || null, isActive: dto.isActive ?? true },
       select: this.categorySelect(),
     });
 
@@ -82,7 +84,7 @@ export class ExpensesService {
     });
 
     if (!existing) {
-      throw new NotFoundException('تصنيف المصاريف غير موجود');
+      throw new NotFoundException(msg('notFound.expenseCategory'));
     }
 
     if (dto.name && dto.name !== existing.name) {
@@ -91,7 +93,7 @@ export class ExpensesService {
         select: { id: true },
       });
       if (clash) {
-        throw new ConflictException(`يوجد تصنيف مصاريف بالاسم «${dto.name}» مسبقاً`);
+        throw new ConflictException(msg('expenseCategory.duplicate', { name: dto.name }));
       }
     }
 
@@ -99,6 +101,7 @@ export class ExpensesService {
       where: { id },
       data: {
         ...(dto.name === undefined ? {} : { name: dto.name }),
+        ...(dto.nameAr === undefined ? {} : { nameAr: dto.nameAr || null }),
         ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
       },
       select: this.categorySelect(),
@@ -111,17 +114,19 @@ export class ExpensesService {
   async removeCategory(id: string): Promise<{ deleted: true; id: string }> {
     const category = await this.prisma.expenseCategory.findUnique({
       where: { id },
-      select: { id: true, name: true, _count: { select: { expenses: true } } },
+      select: { id: true, name: true, nameAr: true, _count: { select: { expenses: true } } },
     });
 
     if (!category) {
-      throw new NotFoundException('تصنيف المصاريف غير موجود');
+      throw new NotFoundException(msg('notFound.expenseCategory'));
     }
 
     if (category._count.expenses > 0) {
       throw new ConflictException(
-        `«${category.name}» مستخدم في ${category._count.expenses} مصروف ولا يمكن حذفه. ` +
-          'عطّله بدلاً من ذلك لإخفائه من القيود الجديدة.',
+        msg('expenseCategory.deleteBlocked', {
+          name: localizedName(category),
+          count: category._count.expenses,
+        }),
       );
     }
 
@@ -140,6 +145,7 @@ export class ExpensesService {
         expenseCategoryId: dto.expenseCategoryId,
         amount: money(dto.amount),
         description: dto.description,
+        descriptionAr: dto.descriptionAr || null,
         expenseDate: new Date(dto.expenseDate),
       },
       select: this.expenseSelect(),
@@ -151,7 +157,14 @@ export class ExpensesService {
   async findAll(query: ListExpensesQueryDto): Promise<PaginatedResult<ExpenseResponse>> {
     const where: Prisma.ExpenseWhereInput = {
       ...(query.expenseCategoryId ? { expenseCategoryId: query.expenseCategoryId } : {}),
-      ...(query.search ? { description: { contains: query.search } } : {}),
+      ...(query.search
+        ? {
+            OR: [
+              { description: { contains: query.search } },
+              { descriptionAr: { contains: query.search } },
+            ],
+          }
+        : {}),
       ...(query.from || query.to
         ? {
             expenseDate: {
@@ -187,7 +200,7 @@ export class ExpensesService {
     });
 
     if (!expense) {
-      throw new NotFoundException('المصروف غير موجود');
+      throw new NotFoundException(msg('notFound.expense'));
     }
 
     return this.toExpenseResponse(expense);
@@ -208,6 +221,7 @@ export class ExpensesService {
           : { expenseCategoryId: dto.expenseCategoryId }),
         ...(dto.amount === undefined ? {} : { amount: money(dto.amount) }),
         ...(dto.description === undefined ? {} : { description: dto.description }),
+        ...(dto.descriptionAr === undefined ? {} : { descriptionAr: dto.descriptionAr || null }),
         ...(dto.expenseDate === undefined ? {} : { expenseDate: new Date(dto.expenseDate) }),
       },
       select: this.expenseSelect(),
@@ -241,14 +255,14 @@ export class ExpensesService {
 
     const categories = await this.prisma.expenseCategory.findMany({
       where: { id: { in: rows.map((row) => row.expenseCategoryId) } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, nameAr: true },
     });
-    const nameById = new Map(categories.map((category) => [category.id, category.name]));
+    const nameById = new Map(categories.map((category) => [category.id, localizedName(category)]));
 
     return rows
       .map((row) => ({
         categoryId: row.expenseCategoryId,
-        categoryName: nameById.get(row.expenseCategoryId) ?? 'غير مصنّف',
+        categoryName: nameById.get(row.expenseCategoryId) ?? msg('expense.uncategorized'),
         total: money(row._sum.amount ?? 0).toFixed(2),
         count: row._count._all,
       }))
@@ -284,7 +298,7 @@ export class ExpensesService {
     });
 
     if (!expense) {
-      throw new NotFoundException('المصروف غير موجود');
+      throw new NotFoundException(msg('notFound.expense'));
     }
   }
 
@@ -295,7 +309,7 @@ export class ExpensesService {
     });
 
     if (!category) {
-      throw new BadRequestException('تصنيف المصاريف المحدَّد غير موجود');
+      throw new BadRequestException(msg('expense.categoryMissing'));
     }
   }
 
@@ -303,6 +317,7 @@ export class ExpensesService {
     return {
       id: true,
       name: true,
+      nameAr: true,
       isActive: true,
       createdAt: true,
       updatedAt: true,
@@ -315,16 +330,18 @@ export class ExpensesService {
       id: true,
       amount: true,
       description: true,
+      descriptionAr: true,
       expenseDate: true,
       createdAt: true,
       updatedAt: true,
-      expenseCategory: { select: { id: true, name: true } },
+      expenseCategory: { select: { id: true, name: true, nameAr: true } },
     } satisfies Prisma.ExpenseSelect;
   }
 
   private toCategoryResponse(category: {
     id: string;
     name: string;
+    nameAr: string | null;
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
@@ -332,7 +349,9 @@ export class ExpensesService {
   }): ExpenseCategoryResponse {
     return {
       id: category.id,
-      name: category.name,
+      name: localizedName(category),
+      nameEn: category.name,
+      nameAr: category.nameAr,
       isActive: category.isActive,
       createdAt: category.createdAt,
       updatedAt: category.updatedAt,
@@ -344,16 +363,24 @@ export class ExpensesService {
     id: string;
     amount: Prisma.Decimal;
     description: string;
+    descriptionAr: string | null;
     expenseDate: Date;
     createdAt: Date;
     updatedAt: Date;
-    expenseCategory: { id: string; name: string } | null;
+    expenseCategory: { id: string; name: string; nameAr: string | null } | null;
   }): ExpenseResponse {
     return {
       id: expense.id,
-      expenseCategory: expense.expenseCategory,
+      expenseCategory: expense.expenseCategory
+        ? {
+            id: expense.expenseCategory.id,
+            name: localizedName(expense.expenseCategory),
+          }
+        : null,
       amount: sumMoney([expense.amount]).toFixed(2),
-      description: expense.description,
+      description: localizedDescription(expense) ?? '',
+      descriptionEn: expense.description,
+      descriptionAr: expense.descriptionAr,
       expenseDate: expense.expenseDate,
       createdAt: expense.createdAt,
       updatedAt: expense.updatedAt,

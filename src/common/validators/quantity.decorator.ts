@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
-import { IsInt, Min } from 'class-validator';
+import { IsInt, Max, Min } from 'class-validator';
+import { MAX_STOCK_QUANTITY } from '../constants/stock.constants';
+import { v } from '../i18n/message.helper';
 
 /**
  * Normalise an incoming numeric field.
@@ -26,8 +28,9 @@ function toNumberOrOriginal(value: unknown): unknown {
 export function QuantityField(): PropertyDecorator {
   return (target: object, propertyName: string | symbol): void => {
     Transform(({ value }: { value: unknown }) => toNumberOrOriginal(value))(target, propertyName);
-    IsInt({ message: '$property must be a whole number' })(target, propertyName);
-    Min(1, { message: '$property must be at least 1' })(target, propertyName);
+    IsInt({ message: v('validation.quantityInvalid') })(target, propertyName);
+    Min(1, { message: v('validation.quantityInvalid') })(target, propertyName);
+    Max(MAX_STOCK_QUANTITY, { message: v('validation.quantityLimit') })(target, propertyName);
   };
 }
 
@@ -41,7 +44,8 @@ export function QuantityField(): PropertyDecorator {
 export function CountedQuantityField(): PropertyDecorator {
   return (target: object, propertyName: string | symbol): void => {
     Transform(({ value }: { value: unknown }) => toNumberOrOriginal(value))(target, propertyName);
-    IsInt({ message: '$property must be a whole number' })(target, propertyName);
-    Min(0, { message: '$property must be zero or more' })(target, propertyName);
+    IsInt({ message: v('validation.countInvalid') })(target, propertyName);
+    Min(0, { message: v('validation.countInvalid') })(target, propertyName);
+    Max(MAX_STOCK_QUANTITY, { message: v('validation.quantityLimit') })(target, propertyName);
   };
 }

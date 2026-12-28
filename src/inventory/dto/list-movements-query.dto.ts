@@ -2,6 +2,7 @@ import { StockMovementType } from '@prisma/client';
 import { IsEnum, IsISO8601, IsOptional, IsUUID } from 'class-validator';
 
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
+import { v } from '../../common/i18n/message.helper';
 
 /**
  * Stock movement history filters.
@@ -16,7 +17,9 @@ export class ListMovementsQueryDto extends PaginationQueryDto {
 
   @IsOptional()
   @IsEnum(StockMovementType, {
-    message: `نوع الحركة يجب أن يكون أحد القيم: ${Object.values(StockMovementType).join(', ')}`,
+    message: v('validation.movementTypeEnum', {
+      values: Object.values(StockMovementType).join(', '),
+    }),
   })
   type?: StockMovementType;
 

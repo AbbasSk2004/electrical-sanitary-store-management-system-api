@@ -14,12 +14,13 @@ import {
 
 import { MoneyField } from '../../common/validators/money.decorator';
 import { QuantityField } from '../../common/validators/quantity.decorator';
+import { v } from '../../common/i18n/message.helper';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 export class SaleItemDto {
-  @IsUUID('4', { message: 'المنتج غير صالح' })
+  @IsUUID('4', { message: v('validation.productInvalid') })
   productId!: string;
 
   @QuantityField()
@@ -44,28 +45,25 @@ export class SaleItemDto {
 }
 
 export class CreateSaleDto {
-  @IsISO8601(
-    { strict: true },
-    { message: 'تاريخ البيع يجب أن يكون بتنسيق ISO-8601، مثل 2026-09-16T09:00:00.000Z' },
-  )
+  @IsISO8601({ strict: true }, { message: v('validation.saleDateIsoExample') })
   saleDate!: string;
 
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(1000, { message: 'الملاحظات طويلة جداً (الحد 1000 حرف)' })
+  @MaxLength(1000, { message: v('validation.notesTooLong1000') })
   notes?: string;
 
-  @IsArray({ message: 'البنود يجب أن تكون قائمة' })
-  @ArrayMinSize(1, { message: 'يجب أن تحتوي عملية البيع على بند واحد على الأقل' })
-  @ArrayMaxSize(200, { message: 'لا يمكن أن تحتوي عملية البيع على أكثر من 200 بند' })
+  @IsArray({ message: v('validation.itemsMustBeArray') })
+  @ArrayMinSize(1, { message: v('validation.saleNeedsLine') })
+  @ArrayMaxSize(200, { message: v('validation.saleMaxLines') })
   @ValidateNested({ each: true })
   @Type(() => SaleItemDto)
   items!: SaleItemDto[];
 }
 
 export class SaleReturnItemDto {
-  @IsUUID('4', { message: 'المنتج غير صالح' })
+  @IsUUID('4', { message: v('validation.productInvalid') })
   productId!: string;
 
   /** May not exceed what was sold minus what has already come back. */
@@ -81,17 +79,17 @@ export class SaleReturnItemDto {
  * caller invents would let a return manufacture or destroy reported revenue.
  */
 export class CreateSaleReturnDto {
-  @IsISO8601({ strict: true }, { message: 'تاريخ الإرجاع يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.returnDateIso') })
   returnDate!: string;
 
   @Transform(trim)
-  @IsString({ message: 'السبب يجب أن يكون نصاً' })
-  @MinLength(3, { message: 'السبب قصير جداً (الحد الأدنى 3 حرف)' })
-  @MaxLength(300, { message: 'السبب طويل جداً (الحد 300 حرف)' })
+  @IsString({ message: v('validation.reasonMustBeString') })
+  @MinLength(3, { message: v('validation.reasonTooShort') })
+  @MaxLength(300, { message: v('validation.reasonTooLong') })
   reason!: string;
 
-  @IsArray({ message: 'البنود يجب أن تكون قائمة' })
-  @ArrayMinSize(1, { message: 'يجب أن تحتوي عملية الإرجاع على بند واحد على الأقل' })
+  @IsArray({ message: v('validation.itemsMustBeArray') })
+  @ArrayMinSize(1, { message: v('validation.returnNeedsLine') })
   @ArrayMaxSize(200)
   @ValidateNested({ each: true })
   @Type(() => SaleReturnItemDto)

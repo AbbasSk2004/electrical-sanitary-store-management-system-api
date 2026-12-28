@@ -3,37 +3,45 @@ import { IsBoolean, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-va
 
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { toBooleanOrUndefined, trimOrUndefined } from '../../common/utils/transform.util';
+import { v } from '../../common/i18n/message.helper';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 export class CreateSupplierDto {
   @Transform(trim)
-  @IsString({ message: 'الاسم يجب أن يكون نصاً' })
-  @IsNotEmpty({ message: 'الاسم مطلوب' })
-  @MaxLength(150, { message: 'الاسم طويل جداً (الحد 150 حرف)' })
+  @IsString({ message: v('validation.nameMustBeString') })
+  @IsNotEmpty({ message: v('validation.nameRequired') })
+  @MaxLength(150, { message: v('validation.nameTooLong150') })
   name!: string;
+
+  /** Arabic translation of the name (optional; falls back to `name`). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(150, { message: v('validation.nameTooLong150') })
+  nameAr?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)
   @IsString()
-  @MaxLength(30, { message: 'الهاتف طويل جداً (الحد 30 حرف)' })
+  @MaxLength(30, { message: v('validation.phoneTooLong') })
   phone?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)
   @IsString()
-  @MaxLength(300, { message: 'العنوان طويل جداً (الحد 300 حرف)' })
+  @MaxLength(300, { message: v('validation.addressTooLong') })
   address?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)
   @IsString()
-  @MaxLength(1000, { message: 'الملاحظات طويلة جداً (الحد 1000 حرف)' })
+  @MaxLength(1000, { message: v('validation.notesTooLong1000') })
   notes?: string;
 
   @IsOptional()
-  @IsBoolean({ message: 'حالة التفعيل يجب أن تكون صحيحاً أو خاطئاً' })
+  @IsBoolean({ message: v('validation.isActiveBoolean') })
   isActive?: boolean;
 }
 
@@ -41,9 +49,16 @@ export class UpdateSupplierDto {
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @IsNotEmpty({ message: 'الاسم مطلوب' })
+  @IsNotEmpty({ message: v('validation.nameRequired') })
   @MaxLength(150)
   name?: string;
+
+  /** Arabic translation of the name; an empty string clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(150)
+  nameAr?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)

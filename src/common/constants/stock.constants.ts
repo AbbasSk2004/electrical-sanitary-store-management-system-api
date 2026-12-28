@@ -29,6 +29,9 @@ export const STOCK_MOVEMENT_LABELS: Record<StockMovementType, string> = {
   ADJUSTMENT_OUT: 'Adjustment (decrease)',
 };
 
+/** PostgreSQL INTEGER capacity for a stock quantity or movement. */
+export const MAX_STOCK_QUANTITY = 2_147_483_647;
+
 /** Default page size for admin list endpoints. */
 export const DEFAULT_PAGE_SIZE = 10;
 /** Hard ceiling a client may ask for; keeps one request from pulling the whole table. */

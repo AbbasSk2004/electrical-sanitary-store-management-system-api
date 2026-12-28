@@ -5,6 +5,7 @@ import { Request } from 'express';
 
 import { SKIP_CSRF_KEY } from '../decorators/skip-csrf.decorator';
 import { timingSafeEqualStrings } from '../utils/crypto.util';
+import { msg } from '../i18n/message.helper';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -76,7 +77,7 @@ export class CsrfGuard implements CanActivate {
 
     if (origin) {
       if (!allowedOrigins.includes(origin)) {
-        throw new ForbiddenException('مصدر الطلب غير مسموح');
+        throw new ForbiddenException(msg('csrf.badOrigin'));
       }
       return;
     }
@@ -88,10 +89,10 @@ export class CsrfGuard implements CanActivate {
       try {
         refererOrigin = new URL(referer).origin;
       } catch {
-        throw new ForbiddenException('مصدر الإحالة غير مسموح');
+        throw new ForbiddenException(msg('csrf.badReferer'));
       }
       if (!allowedOrigins.includes(refererOrigin)) {
-        throw new ForbiddenException('مصدر الإحالة غير مسموح');
+        throw new ForbiddenException(msg('csrf.badReferer'));
       }
     }
   }
@@ -105,7 +106,7 @@ export class CsrfGuard implements CanActivate {
     const headerToken = Array.isArray(headerValue) ? headerValue[0] : headerValue;
 
     if (!cookieToken || !headerToken || !timingSafeEqualStrings(cookieToken, headerToken)) {
-      throw new ForbiddenException('رمز الحماية (CSRF) مفقود أو غير صالح');
+      throw new ForbiddenException(msg('csrf.missingToken'));
     }
   }
 }

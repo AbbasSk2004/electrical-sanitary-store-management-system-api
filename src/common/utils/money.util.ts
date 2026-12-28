@@ -123,3 +123,46 @@ export function weightedAverageCost(params: {
 
   return cost(totalValue.div(totalQuantity));
 }
+
+// A fractional-cent unit cost can round differently across partial returns.
+// Reverse the cumulative rounded amount less what was already credited. The
+// final installment consumes the exact balance of the original booked line.
+export function reversalAmount(
+  unit: Prisma.Decimal,
+  quantity: number,
+  booked: Prisma.Decimal,
+  previouslyReturned: number,
+  previouslyCredited: Prisma.Decimal | null | undefined,
+  returning: number,
+): Prisma.Decimal {
+  const cumulative = previouslyReturned + returning;
+  const target =
+    cumulative === quantity ? booked : Prisma.Decimal.min(booked, lineAmount(cumulative, unit));
+  return Prisma.Decimal.max(0, target.sub(previouslyCredited ?? 0));
+}
+
+/** Each original document has at most one line per product. Include all prior
+ * credits on its detail view without querying the ledger once per item. */
+export function lineReturns(
+  returns: Array<{
+    items: Array<{ productId: string; quantity: number; lineTotal: Prisma.Decimal }>;
+  }>,
+) {
+  const totals = new Map<string, { quantity: number; amount: Prisma.Decimal }>();
+  for (const { items } of returns) {
+    for (const item of items) {
+      const previous = totals.get(item.productId);
+      totals.set(item.productId, {
+        quantity: (previous?.quantity ?? 0) + item.quantity,
+        amount: item.lineTotal.add(previous?.amount ?? 0),
+      });
+    }
+  }
+  return (productId: string) => {
+    const total = totals.get(productId);
+    return {
+      returnedQuantity: total?.quantity ?? 0,
+      returnedAmount: total?.amount.toFixed(2) ?? '0.00',
+    };
+  };
+}

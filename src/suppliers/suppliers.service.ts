@@ -6,12 +6,15 @@ import {
   PaginatedResult,
   paginationSkip,
 } from '../common/dto/pagination.dto';
+import { localizedName } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSupplierDto, ListSuppliersQueryDto, UpdateSupplierDto } from './dto/supplier.dto';
 
 const SUPPLIER_SELECT = {
   id: true,
   name: true,
+  nameAr: true,
   phone: true,
   address: true,
   notes: true,
@@ -22,7 +25,11 @@ const SUPPLIER_SELECT = {
 
 export interface SupplierResponse {
   id: string;
+  /** Display name in the request's language. */
   name: string;
+  /** Arabic translation of the name, for editing. */
+  nameEn: string;
+  nameAr: string | null;
   phone: string | null;
   address: string | null;
   notes: string | null;
@@ -48,6 +55,7 @@ export class SuppliersService {
     const supplier = await this.prisma.supplier.create({
       data: {
         name: dto.name,
+        nameAr: dto.nameAr || null,
         phone: dto.phone ?? null,
         address: dto.address ?? null,
         notes: dto.notes ?? null,
@@ -64,7 +72,11 @@ export class SuppliersService {
       ...(query.isActive === undefined ? {} : { isActive: query.isActive }),
       ...(query.search
         ? {
-            OR: [{ name: { contains: query.search } }, { phone: { contains: query.search } }],
+            OR: [
+              { name: { contains: query.search } },
+              { nameAr: { contains: query.search } },
+              { phone: { contains: query.search } },
+            ],
           }
         : {}),
     };
@@ -89,12 +101,14 @@ export class SuppliersService {
 
   /** Compact list for the supplier picker on the purchase form. */
   async findOptions(): Promise<Array<{ id: string; name: string; isActive: boolean }>> {
-    return this.prisma.supplier.findMany({
+    const rows = await this.prisma.supplier.findMany({
       where: { isActive: true },
-      select: { id: true, name: true, isActive: true },
+      select: { id: true, name: true, nameAr: true, isActive: true },
       orderBy: { name: 'asc' },
       take: 500,
     });
+
+    return rows.map((row) => ({ id: row.id, name: localizedName(row), isActive: row.isActive }));
   }
 
   async findOne(id: string): Promise<SupplierResponse> {
@@ -104,7 +118,7 @@ export class SuppliersService {
     });
 
     if (!supplier) {
-      throw new NotFoundException('المورّد غير موجود');
+      throw new NotFoundException(msg('notFound.supplier'));
     }
 
     return this.toResponse(supplier);
@@ -117,6 +131,7 @@ export class SuppliersService {
       where: { id },
       data: {
         ...(dto.name === undefined ? {} : { name: dto.name }),
+        ...(dto.nameAr === undefined ? {} : { nameAr: dto.nameAr || null }),
         ...(dto.phone === undefined ? {} : { phone: dto.phone || null }),
         ...(dto.address === undefined ? {} : { address: dto.address || null }),
         ...(dto.notes === undefined ? {} : { notes: dto.notes || null }),
@@ -138,17 +153,19 @@ export class SuppliersService {
   async remove(id: string): Promise<{ deleted: true; id: string }> {
     const supplier = await this.prisma.supplier.findUnique({
       where: { id },
-      select: { id: true, name: true, _count: { select: { purchases: true } } },
+      select: { id: true, name: true, nameAr: true, _count: { select: { purchases: true } } },
     });
 
     if (!supplier) {
-      throw new NotFoundException('المورّد غير موجود');
+      throw new NotFoundException(msg('notFound.supplier'));
     }
 
     if (supplier._count.purchases > 0) {
       throw new ConflictException(
-        `«${supplier.name}» لديه ${supplier._count.purchases} عملية شراء ولا يمكن حذفه. ` +
-          'عطّله بدلاً من ذلك لإخفائه من المشتريات الجديدة.',
+        msg('supplier.deleteBlocked', {
+          name: localizedName(supplier),
+          count: supplier._count.purchases,
+        }),
       );
     }
 
@@ -164,13 +181,14 @@ export class SuppliersService {
     });
 
     if (!supplier) {
-      throw new NotFoundException('المورّد غير موجود');
+      throw new NotFoundException(msg('notFound.supplier'));
     }
   }
 
   private toResponse(supplier: {
     id: string;
     name: string;
+    nameAr: string | null;
     phone: string | null;
     address: string | null;
     notes: string | null;
@@ -181,7 +199,9 @@ export class SuppliersService {
   }): SupplierResponse {
     return {
       id: supplier.id,
-      name: supplier.name,
+      name: localizedName(supplier),
+      nameEn: supplier.name,
+      nameAr: supplier.nameAr,
       phone: supplier.phone,
       address: supplier.address,
       notes: supplier.notes,

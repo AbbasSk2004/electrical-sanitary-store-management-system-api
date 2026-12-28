@@ -6,6 +6,7 @@ import {
   PaginatedResult,
   paginationSkip,
 } from '../../common/dto/pagination.dto';
+import { localizedDescription, localizedName, localizedUnit } from '../../common/i18n/localize';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PublicProductQueryDto } from '../dto/public-query.dto';
 import {
@@ -14,6 +15,7 @@ import {
   PublicProductListItem,
   PublicProductSitemapEntry,
 } from '../dto/public-response.dto';
+import { msg } from '../../common/i18n/message.helper';
 
 /**
  * The **only** select used by the public product API.
@@ -27,16 +29,19 @@ import {
 const PUBLIC_PRODUCT_SELECT = {
   id: true,
   name: true,
+  nameAr: true,
   slug: true,
   sku: true,
   brand: true,
   unit: true,
+  unitAr: true,
   description: true,
+  descriptionAr: true,
   sellingPrice: true,
   // Read only to derive the availability label, and never returned.
   stockQuantity: true,
   createdAt: true,
-  category: { select: { id: true, name: true, slug: true, isActive: true } },
+  category: { select: { id: true, name: true, nameAr: true, slug: true, isActive: true } },
   images: {
     select: { imageUrl: true, isPrimary: true },
     orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
@@ -72,9 +77,11 @@ export class PublicProductsService {
         ? {
             OR: [
               { name: { contains: query.search } },
+              { nameAr: { contains: query.search } },
               { brand: { contains: query.search } },
               { sku: { contains: query.search } },
               { description: { contains: query.search } },
+              { descriptionAr: { contains: query.search } },
             ],
           }
         : {}),
@@ -105,12 +112,12 @@ export class PublicProductsService {
     });
 
     if (!product) {
-      throw new NotFoundException('المنتج غير موجود');
+      throw new NotFoundException(msg('notFound.product'));
     }
 
     return {
       ...this.toListItem(product),
-      description: product.description,
+      description: localizedDescription(product),
       images: product.images.map((image) => ({
         imageUrl: image.imageUrl,
         isPrimary: image.isPrimary,
@@ -152,26 +159,38 @@ export class PublicProductsService {
   private toListItem(product: {
     id: string;
     name: string;
+    nameAr: string | null;
     slug: string;
     sku: string | null;
     brand: string | null;
     unit: string;
+    unitAr: string | null;
     sellingPrice: Prisma.Decimal;
     stockQuantity: number;
-    category: { id: string; name: string; slug: string; isActive: boolean } | null;
+    category: {
+      id: string;
+      name: string;
+      nameAr: string | null;
+      slug: string;
+      isActive: boolean;
+    } | null;
     images: Array<{ imageUrl: string; isPrimary: boolean }>;
   }): PublicProductListItem {
     return {
       id: product.id,
-      name: product.name,
+      name: localizedName(product),
       slug: product.slug,
       sku: product.sku,
       brand: product.brand,
-      unit: product.unit,
+      unit: localizedUnit(product),
       sellingPrice: product.sellingPrice.toFixed(2),
       availability: this.toAvailability(product.stockQuantity),
       category: product.category
-        ? { id: product.category.id, name: product.category.name, slug: product.category.slug }
+        ? {
+            id: product.category.id,
+            name: localizedName(product.category),
+            slug: product.category.slug,
+          }
         : null,
       primaryImageUrl:
         product.images.find((image) => image.isPrimary)?.imageUrl ??

@@ -1,4 +1,5 @@
 import { IsISO8601, IsOptional } from 'class-validator';
+import { v } from '../i18n/message.helper';
 
 /**
  * Reporting date range.
@@ -11,16 +12,10 @@ import { IsISO8601, IsOptional } from 'class-validator';
  */
 export class DateRangeQueryDto {
   @IsOptional()
-  @IsISO8601(
-    { strict: true },
-    { message: 'تاريخ البداية يجب أن يكون بتنسيق ISO-8601، مثل 2026-09-01T00:00:00.000Z' },
-  )
+  @IsISO8601({ strict: true }, { message: v('validation.startDateIsoExample') })
   from?: string;
 
   @IsOptional()
-  @IsISO8601(
-    { strict: true },
-    { message: 'تاريخ النهاية يجب أن يكون بتنسيق ISO-8601، مثل 2026-09-30T23:59:59.999Z' },
-  )
+  @IsISO8601({ strict: true }, { message: v('validation.endDateIsoExample') })
   to?: string;
 }

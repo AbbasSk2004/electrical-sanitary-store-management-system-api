@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
-import { IsInt, IsISO8601, IsOptional, Max, Min } from 'class-validator';
+import { IsInt, IsISO8601, IsOptional, IsTimeZone, Max, Min } from 'class-validator';
+import { v } from '../../common/i18n/message.helper';
 
 /**
  * Reporting periods.
@@ -15,10 +16,10 @@ import { IsInt, IsISO8601, IsOptional, Max, Min } from 'class-validator';
  * truncating them, so a sale at 21:00 local lands in the right day.
  */
 export class ReportPeriodDto {
-  @IsISO8601({ strict: true }, { message: 'تاريخ البداية يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.startDateIso') })
   from!: string;
 
-  @IsISO8601({ strict: true }, { message: 'تاريخ النهاية يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.endDateIso') })
   to!: string;
 
   /**
@@ -29,10 +30,14 @@ export class ReportPeriodDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
   )
-  @IsInt({ message: 'يجب أن يكون فرق التوقيت عدداً صحيحاً' })
-  @Min(-720, { message: 'فرق التوقيت يجب أن يكون بين -720 و 840' })
-  @Max(840, { message: 'فرق التوقيت يجب أن يكون بين -720 و 840' })
+  @IsInt({ message: v('validation.utcOffsetInt') })
+  @Min(-720, { message: v('validation.utcOffsetRange') })
+  @Max(840, { message: v('validation.utcOffsetRange') })
   utcOffsetMinutes?: number;
+
+  @IsOptional()
+  @IsTimeZone({ message: v('report.invalidZone') })
+  timeZone?: string;
 }
 
 /**
@@ -51,29 +56,33 @@ export class ReportPeriodDto {
  * a period would produce a number the owner cannot reconcile with anything.
  */
 export class DashboardQueryDto extends ReportPeriodDto {
-  @IsISO8601({ strict: true }, { message: 'تاريخ بداية المخطط يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.chartStartDateIso') })
   chartFrom!: string;
 
-  @IsISO8601({ strict: true }, { message: 'تاريخ نهاية المخطط يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.chartEndDateIso') })
   chartTo!: string;
 }
 
 /** Optional period: when omitted, a report covers all recorded history. */
 export class OptionalReportPeriodDto {
   @IsOptional()
-  @IsISO8601({ strict: true }, { message: 'تاريخ البداية يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.startDateIso') })
   from?: string;
 
   @IsOptional()
-  @IsISO8601({ strict: true }, { message: 'تاريخ النهاية يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.endDateIso') })
   to?: string;
 
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
   )
-  @IsInt({ message: 'يجب أن يكون فرق التوقيت عدداً صحيحاً' })
+  @IsInt({ message: v('validation.utcOffsetInt') })
   @Min(-720)
   @Max(840)
   utcOffsetMinutes?: number;
+
+  @IsOptional()
+  @IsTimeZone({ message: v('report.invalidZone') })
+  timeZone?: string;
 }

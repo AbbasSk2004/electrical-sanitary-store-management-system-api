@@ -7,6 +7,8 @@ import {
 import { Prisma, StockMovementType } from '@prisma/client';
 
 import { STOCK_REFERENCE_TYPES } from '../common/constants/stock.constants';
+import { localizedDescription, localizedName, localizedUnit } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
 import {
   buildPaginatedResult,
   PaginatedResult,
@@ -43,10 +45,12 @@ import {
 const PRODUCT_LIST_SELECT = {
   id: true,
   name: true,
+  nameAr: true,
   slug: true,
   sku: true,
   brand: true,
   unit: true,
+  unitAr: true,
   isActive: true,
   costPrice: true,
   sellingPrice: true,
@@ -54,7 +58,7 @@ const PRODUCT_LIST_SELECT = {
   minimumStock: true,
   createdAt: true,
   updatedAt: true,
-  category: { select: { id: true, name: true } },
+  category: { select: { id: true, name: true, nameAr: true } },
   images: {
     select: { imageUrl: true },
     orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
@@ -66,6 +70,7 @@ const PRODUCT_LIST_SELECT = {
       saleItems: true,
       purchaseReturnItems: true,
       saleReturnItems: true,
+      stockMovements: true,
     },
   },
 } satisfies Prisma.ProductSelect;
@@ -73,6 +78,7 @@ const PRODUCT_LIST_SELECT = {
 const PRODUCT_DETAIL_SELECT = {
   ...PRODUCT_LIST_SELECT,
   description: true,
+  descriptionAr: true,
   images: {
     select: { id: true, imageUrl: true, publicId: true, sortOrder: true, isPrimary: true },
     orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
@@ -108,14 +114,14 @@ export class ProductsService {
    * quantity came from" are one event: a product saved without its opening-stock
    * movement would report a quantity with no explanation in the ledger.
    */
-  async create(dto: CreateProductDto): Promise<ProductDetail> {
+  async create(dto: CreateProductDto, actorAdminId?: string): Promise<ProductDetail> {
     const category = await this.prisma.category.findUnique({
       where: { id: dto.categoryId },
       select: { id: true, isActive: true },
     });
 
     if (!category) {
-      throw new BadRequestException('التصنيف المحدَّد غير موجود');
+      throw new BadRequestException(msg('product.categoryMissing'));
     }
 
     if (dto.sku) {
@@ -134,6 +140,7 @@ export class ProductsService {
       const product = await tx.product.create({
         data: {
           name: dto.name,
+          nameAr: dto.nameAr || null,
           slug,
           // `dto.sku` is already `undefined` for a blank value (see the DTO), so this
           // is a belt-and-braces guard against storing an empty unique code — two
@@ -142,7 +149,9 @@ export class ProductsService {
           categoryId: dto.categoryId,
           brand: dto.brand ?? null,
           description: dto.description ?? null,
-          unit: dto.unit && dto.unit.length > 0 ? dto.unit : 'قطعة',
+          descriptionAr: dto.descriptionAr || null,
+          unit: dto.unit && dto.unit.length > 0 ? dto.unit : 'piece',
+          unitAr: dto.unitAr || null,
           costPrice: dto.costPrice,
           sellingPrice: dto.sellingPrice,
           minimumStock: dto.minimumStock ?? 0,
@@ -156,10 +165,11 @@ export class ProductsService {
         await this.stockLedger.increaseStock(tx, {
           productId: product.id,
           type: StockMovementType.OPENING_STOCK,
+          actorAdminId,
           quantity: openingQuantity,
           referenceType: STOCK_REFERENCE_TYPES.product,
           referenceId: product.id,
-          reason: 'مخزون افتتاحي مسجّل عند إنشاء المنتج',
+          reason: msg('inventory.openingStockReason'),
         });
       }
 
@@ -204,6 +214,7 @@ export class ProductsService {
         ? {
             OR: [
               { name: { contains: query.search } },
+              { nameAr: { contains: query.search } },
               { sku: { contains: query.search } },
               { brand: { contains: query.search } },
             ],
@@ -216,8 +227,10 @@ export class ProductsService {
       select: {
         id: true,
         name: true,
+        nameAr: true,
         sku: true,
         unit: true,
+        unitAr: true,
         costPrice: true,
         sellingPrice: true,
         stockQuantity: true,
@@ -228,9 +241,14 @@ export class ProductsService {
     });
 
     return rows.map((row) => ({
-      ...row,
+      id: row.id,
+      name: localizedName(row),
+      sku: row.sku,
+      unit: localizedUnit(row),
       costPrice: row.costPrice.toString(),
       sellingPrice: row.sellingPrice.toString(),
+      stockQuantity: row.stockQuantity,
+      isActive: row.isActive,
     }));
   }
 
@@ -241,129 +259,100 @@ export class ProductsService {
     });
 
     if (!product) {
-      throw new NotFoundException('المنتج غير موجود');
+      throw new NotFoundException(msg('notFound.product'));
     }
 
     return {
       ...this.toListItem(product),
-      description: product.description,
+      description: localizedDescription(product),
+      descriptionEn: product.description,
+      descriptionAr: product.descriptionAr,
       images: product.images,
     };
   }
 
   async update(id: string, dto: UpdateProductDto): Promise<ProductDetail> {
-    const existing = await this.prisma.product.findUnique({
-      where: { id },
-      select: { id: true, name: true, sku: true },
-    });
-
-    if (!existing) {
-      throw new NotFoundException('المنتج غير موجود');
-    }
-
-    if (dto.categoryId) {
-      const category = await this.prisma.category.findUnique({
-        where: { id: dto.categoryId },
-        select: { id: true },
-      });
-      if (!category) {
-        throw new BadRequestException('التصنيف المحدَّد غير موجود');
+    await this.prisma.$transaction(async (tx) => {
+      const [existing] = await this.stockLedger.lockProductsForStockChange(tx, [id]);
+      if (!existing) throw new NotFoundException(msg('notFound.product'));
+      if (
+        dto.costPrice !== undefined &&
+        typeof dto.expectedCostPrice === 'string' &&
+        !existing.costPrice.eq(dto.expectedCostPrice)
+      ) {
+        throw new ConflictException(msg('product.costChanged'));
       }
-    }
 
-    if (dto.sku && dto.sku !== existing.sku) {
-      await this.assertSkuIsFree(dto.sku, id);
-    }
+      if (dto.categoryId) {
+        const category = await tx.category.findUnique({
+          where: { id: dto.categoryId },
+          select: { id: true },
+        });
+        if (!category) {
+          throw new BadRequestException(msg('product.categoryMissing'));
+        }
+      }
 
-    // The slug follows the name only when the name actually changed, so a public
-    // URL never moves for an unrelated edit.
-    const slug =
-      dto.name !== undefined && dto.name !== existing.name
-        ? await generateUniqueSlug(
-            dto.name,
-            async (candidate) =>
-              (await this.prisma.product.count({ where: { slug: candidate, id: { not: id } } })) >
-              0,
-            'product',
-          )
-        : undefined;
+      if (dto.sku && dto.sku !== existing.sku) {
+        await this.assertSkuIsFree(dto.sku, id, tx);
+      }
 
-    await this.prisma.product.update({
-      where: { id },
-      data: {
-        ...(dto.name === undefined ? {} : { name: dto.name }),
-        ...(slug === undefined ? {} : { slug }),
-        ...(dto.sku === undefined ? {} : { sku: dto.sku.length > 0 ? dto.sku : null }),
-        ...(dto.categoryId === undefined ? {} : { categoryId: dto.categoryId }),
-        ...(dto.brand === undefined ? {} : { brand: dto.brand || null }),
-        ...(dto.description === undefined ? {} : { description: dto.description || null }),
-        ...(dto.unit === undefined ? {} : { unit: dto.unit || 'قطعة' }),
-        // Never touches `stockQuantity` — see the class comment.
-        ...(dto.costPrice === undefined ? {} : { costPrice: dto.costPrice }),
-        ...(dto.sellingPrice === undefined ? {} : { sellingPrice: dto.sellingPrice }),
-        ...(dto.minimumStock === undefined ? {} : { minimumStock: dto.minimumStock }),
-        ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
-      },
+      // The slug follows the name only when the name actually changed, so a public
+      // URL never moves for an unrelated edit.
+      const slug =
+        dto.name !== undefined && dto.name !== existing.name
+          ? await generateUniqueSlug(
+              dto.name,
+              async (candidate) =>
+                (await tx.product.count({ where: { slug: candidate, id: { not: id } } })) > 0,
+              'product',
+            )
+          : undefined;
+
+      await tx.product.update({
+        where: { id },
+        data: {
+          ...(dto.name === undefined ? {} : { name: dto.name }),
+          ...(dto.nameAr === undefined ? {} : { nameAr: dto.nameAr || null }),
+          ...(slug === undefined ? {} : { slug }),
+          ...(dto.sku === undefined ? {} : { sku: dto.sku.length > 0 ? dto.sku : null }),
+          ...(dto.categoryId === undefined ? {} : { categoryId: dto.categoryId }),
+          ...(dto.brand === undefined ? {} : { brand: dto.brand || null }),
+          ...(dto.description === undefined ? {} : { description: dto.description || null }),
+          ...(dto.descriptionAr === undefined ? {} : { descriptionAr: dto.descriptionAr || null }),
+          ...(dto.unit === undefined ? {} : { unit: dto.unit || 'piece' }),
+          ...(dto.unitAr === undefined ? {} : { unitAr: dto.unitAr || null }),
+          // Never touches `stockQuantity` — see the class comment.
+          ...(dto.costPrice === undefined ? {} : { costPrice: dto.costPrice }),
+          ...(dto.sellingPrice === undefined ? {} : { sellingPrice: dto.sellingPrice }),
+          ...(dto.minimumStock === undefined ? {} : { minimumStock: dto.minimumStock }),
+          ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
+        },
+      });
     });
 
     return this.findOne(id);
   }
 
-  /**
-   * Hard-delete a product that has no purchase, sale or return history.
-   *
-   * Anything else is refused with an explicit instruction. Deleting a product
-   * that a past sale points at would either fail at the foreign key or — far
-   * worse — silently corrupt the profit report, so the rule is enforced here and
-   * `onDelete: Restrict` on the relations is the database-level backstop.
-   *
-   * Stock movements belonging to the product are removed with it: they describe
-   * nothing except this product's existence.
-   */
+  /** Only unused catalogue entries can be removed. History survives deactivation. */
   async remove(id: string): Promise<{ deleted: true; id: string }> {
-    const product = await this.prisma.product.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        name: true,
-        _count: {
-          select: {
-            purchaseItems: true,
-            saleItems: true,
-            purchaseReturnItems: true,
-            saleReturnItems: true,
-          },
+    const images = await this.prisma.$transaction(async (tx) => {
+      const [product] = await this.stockLedger.lockProductsForStockChange(tx, [id]);
+      if (!product) throw new NotFoundException(msg('notFound.product'));
+      const { _count, images } = await tx.product.findUniqueOrThrow({
+        where: { id },
+        select: {
+          _count: PRODUCT_LIST_SELECT._count,
+          images: { select: { publicId: true } },
         },
-      },
+      });
+      if (Object.values(_count).some((count) => count > 0) || product.stockQuantity !== 0) {
+        throw new ConflictException(msg('product.deleteBlocked', { name: localizedName(product) }));
+      }
+      // Images cascade, document and movement references use RESTRICT.
+      await tx.product.delete({ where: { id } });
+      return images;
     });
-
-    if (!product) {
-      throw new NotFoundException('المنتج غير موجود');
-    }
-
-    const references =
-      product._count.purchaseItems +
-      product._count.saleItems +
-      product._count.purchaseReturnItems +
-      product._count.saleReturnItems;
-
-    if (references > 0) {
-      throw new ConflictException(
-        `«${product.name}» جزء من ${references} عملية شراء أو بيع أو مرتجع ولا يمكن حذفه ` +
-          'دون الإضرار بذلك السجل. عطّله بدلاً من ذلك — سيختفي من واجهة المتجر ويبقى في تقاريرك.',
-      );
-    }
-
-    const images = await this.prisma.productImage.findMany({
-      where: { productId: id },
-      select: { publicId: true },
-    });
-
-    await this.prisma.$transaction([
-      this.prisma.stockMovement.deleteMany({ where: { productId: id } }),
-      this.prisma.productImage.deleteMany({ where: { productId: id } }),
-      this.prisma.product.delete({ where: { id } }),
-    ]);
 
     // Provider cleanup happens after the database is consistent: a failure here
     // leaves an orphaned asset, not a half-deleted product.
@@ -417,7 +406,7 @@ export class ProductsService {
     const unknown = dto.imageIds.filter((imageId) => !known.has(imageId));
 
     if (unknown.length > 0) {
-      throw new BadRequestException('صورة واحدة أو أكثر لا تنتمي إلى هذا المنتج');
+      throw new BadRequestException(msg('product.imageNotOwned'));
     }
 
     await this.prisma.$transaction(
@@ -531,6 +520,7 @@ export class ProductsService {
         ? {
             OR: [
               { name: { contains: query.search } },
+              { nameAr: { contains: query.search } },
               { sku: { contains: query.search } },
               { brand: { contains: query.search } },
             ],
@@ -583,7 +573,7 @@ export class ProductsService {
     });
 
     if (!product) {
-      throw new NotFoundException('المنتج غير موجود');
+      throw new NotFoundException(msg('notFound.product'));
     }
   }
 
@@ -597,30 +587,36 @@ export class ProductsService {
     });
 
     if (!image) {
-      throw new NotFoundException('الصورة غير موجودة لهذا المنتج');
+      throw new NotFoundException(msg('notFound.productImage'));
     }
 
     return image;
   }
 
-  private async assertSkuIsFree(sku: string, excludeId?: string): Promise<void> {
-    const match = await this.prisma.product.findUnique({
+  private async assertSkuIsFree(
+    sku: string,
+    excludeId?: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<void> {
+    const match = await db.product.findUnique({
       where: { sku },
       select: { id: true },
     });
 
     if (match && match.id !== excludeId) {
-      throw new ConflictException(`رمز المنتج «${sku}» مستخدم بالفعل في منتج آخر`);
+      throw new ConflictException(msg('product.skuTaken', { sku }));
     }
   }
 
   private toListItem(product: {
     id: string;
     name: string;
+    nameAr: string | null;
     slug: string;
     sku: string | null;
     brand: string | null;
     unit: string;
+    unitAr: string | null;
     isActive: boolean;
     costPrice: Prisma.Decimal;
     sellingPrice: Prisma.Decimal;
@@ -628,26 +624,37 @@ export class ProductsService {
     minimumStock: number;
     createdAt: Date;
     updatedAt: Date;
-    category: { id: string; name: string } | null;
+    category: { id: string; name: string; nameAr: string | null } | null;
     images: Array<{ imageUrl: string }>;
     _count: {
       purchaseItems: number;
       saleItems: number;
       purchaseReturnItems: number;
       saleReturnItems: number;
+      stockMovements: number;
     };
   }): ProductListItem {
     const { _count } = product;
 
     return {
       id: product.id,
-      name: product.name,
+      name: localizedName(product),
+      nameEn: product.name,
+      nameAr: product.nameAr,
       slug: product.slug,
       sku: product.sku,
       brand: product.brand,
-      unit: product.unit,
+      unit: localizedUnit(product),
+      unitEn: product.unit,
+      unitAr: product.unitAr,
       isActive: product.isActive,
-      category: product.category,
+      category: product.category
+        ? {
+            id: product.category.id,
+            name: localizedName(product.category),
+            nameAr: product.category.nameAr,
+          }
+        : null,
       costPrice: product.costPrice.toString(),
       sellingPrice: product.sellingPrice.toString(),
       stockQuantity: product.stockQuantity,
@@ -658,7 +665,8 @@ export class ProductsService {
         _count.purchaseItems +
           _count.saleItems +
           _count.purchaseReturnItems +
-          _count.saleReturnItems >
+          _count.saleReturnItems +
+          _count.stockMovements >
         0,
       createdAt: product.createdAt,
       updatedAt: product.updatedAt,

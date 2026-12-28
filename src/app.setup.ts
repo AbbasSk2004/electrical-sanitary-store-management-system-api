@@ -7,6 +7,9 @@ import helmet from 'helmet';
 
 import { flattenValidationErrors } from './common/pipes/validation-errors.util';
 import { requestContextMiddleware } from './common/middleware/request-context.middleware';
+import { localeMiddleware } from './common/i18n/locale.middleware';
+import { currentLocale } from './common/i18n/locale-context';
+import { msg } from './common/i18n/message.helper';
 
 /** Bodies are small: a purchase note, a reason, a product description. */
 const JSON_BODY_LIMIT = '1mb';
@@ -68,6 +71,11 @@ export function configureApp(app: NestExpressApplication, config: ConfigService)
   // Must run before the guards: they read `req.cookies`.
   app.use(cookieParser());
 
+  // Bound after cookie-parser so the `store_locale` cookie can be a fallback.
+  // Every service, pipe and filter reads the locale it binds, defaulting to
+  // English; `?lang=ar` / `Accept-Language: ar` switch the same request to Arabic.
+  app.use(localeMiddleware);
+
   app.enableCors({
     origin: (origin, callback) => {
       // No Origin header: a non-browser client (curl, a test, server-to-server).
@@ -83,7 +91,7 @@ export function configureApp(app: NestExpressApplication, config: ConfigService)
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key', 'Accept-Language'],
     maxAge: 600,
   });
 
@@ -105,8 +113,8 @@ export function configureApp(app: NestExpressApplication, config: ConfigService)
       validationError: { target: false, value: false },
       exceptionFactory: (errors) =>
         new BadRequestException({
-          message: 'فشل التحقق من صحة البيانات',
-          errors: flattenValidationErrors(errors),
+          message: msg('validation.failed'),
+          errors: flattenValidationErrors(errors, '', currentLocale()),
         }),
     }),
   );

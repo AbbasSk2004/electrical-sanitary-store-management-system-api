@@ -11,16 +11,24 @@ import {
 
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { MoneyField } from '../../common/validators/money.decorator';
+import { v } from '../../common/i18n/message.helper';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 export class CreateExpenseCategoryDto {
   @Transform(trim)
-  @IsString({ message: 'الاسم يجب أن يكون نصاً' })
-  @MinLength(2, { message: 'الاسم قصير جداً (الحد الأدنى 2 حرف)' })
-  @MaxLength(100, { message: 'الاسم طويل جداً (الحد 100 حرف)' })
+  @IsString({ message: v('validation.nameMustBeString') })
+  @MinLength(2, { message: v('validation.nameTooShort') })
+  @MaxLength(100, { message: v('validation.nameTooLong100') })
   name!: string;
+
+  /** Arabic translation of the name (optional; falls back to `name`). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString({ message: v('validation.nameMustBeString') })
+  @MaxLength(100, { message: v('validation.nameTooLong100') })
+  nameAr?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -30,10 +38,17 @@ export class CreateExpenseCategoryDto {
 export class UpdateExpenseCategoryDto {
   @IsOptional()
   @Transform(trim)
-  @IsString()
-  @MinLength(2)
-  @MaxLength(100)
+  @IsString({ message: v('validation.nameMustBeString') })
+  @MinLength(2, { message: v('validation.nameTooShort') })
+  @MaxLength(100, { message: v('validation.nameTooLong100') })
   name?: string;
+
+  /** Arabic translation of the name; an empty string clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString({ message: v('validation.nameMustBeString') })
+  @MaxLength(100, { message: v('validation.nameTooLong100') })
+  nameAr?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -41,25 +56,32 @@ export class UpdateExpenseCategoryDto {
 }
 
 export class CreateExpenseDto {
-  @IsUUID('4', { message: 'تصنيف المصروف غير صالح' })
+  @IsUUID('4', { message: v('validation.expenseCategoryInvalid') })
   expenseCategoryId!: string;
 
   @MoneyField()
   amount!: string;
 
   @Transform(trim)
-  @IsString({ message: 'الوصف يجب أن يكون نصاً' })
-  @MinLength(2, { message: 'الوصف قصير جداً (الحد الأدنى 2 حرف)' })
-  @MaxLength(300, { message: 'الوصف طويل جداً (الحد 300 حرف)' })
+  @IsString({ message: v('validation.descriptionMustBeString') })
+  @MinLength(2, { message: v('validation.descriptionTooShort') })
+  @MaxLength(300, { message: v('validation.descriptionTooLong300') })
   description!: string;
 
-  @IsISO8601({ strict: true }, { message: 'تاريخ المصروف يجب أن يكون بتنسيق ISO-8601' })
+  /** Arabic translation of the description (optional). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(300, { message: v('validation.descriptionTooLong300') })
+  descriptionAr?: string;
+
+  @IsISO8601({ strict: true }, { message: v('validation.expenseDateIso') })
   expenseDate!: string;
 }
 
 export class UpdateExpenseDto {
   @IsOptional()
-  @IsUUID('4', { message: 'تصنيف المصروف غير صالح' })
+  @IsUUID('4', { message: v('validation.expenseCategoryInvalid') })
   expenseCategoryId?: string;
 
   @IsOptional()
@@ -73,22 +95,29 @@ export class UpdateExpenseDto {
   @MaxLength(300)
   description?: string;
 
+  /** Arabic translation of the description; an empty string clears it. */
   @IsOptional()
-  @IsISO8601({ strict: true }, { message: 'تاريخ المصروف يجب أن يكون بتنسيق ISO-8601' })
+  @Transform(trim)
+  @IsString()
+  @MaxLength(300)
+  descriptionAr?: string;
+
+  @IsOptional()
+  @IsISO8601({ strict: true }, { message: v('validation.expenseDateIso') })
   expenseDate?: string;
 }
 
 export class ListExpensesQueryDto extends PaginationQueryDto {
   @IsOptional()
-  @IsUUID('4', { message: 'تصنيف المصروف غير صالح' })
+  @IsUUID('4', { message: v('validation.expenseCategoryInvalid') })
   expenseCategoryId?: string;
 
   @IsOptional()
-  @IsISO8601({ strict: true }, { message: 'تاريخ البداية يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.startDateIso') })
   from?: string;
 
   @IsOptional()
-  @IsISO8601({ strict: true }, { message: 'تاريخ النهاية يجب أن يكون بتنسيق ISO-8601' })
+  @IsISO8601({ strict: true }, { message: v('validation.endDateIso') })
   to?: string;
 
   @IsOptional()

@@ -35,7 +35,9 @@ export interface StockMovementItem {
   type: StockMovementType;
   /** Signed: positive in, negative out. */
   quantity: number;
+  quantityBefore: number;
   quantityAfter: number;
+  actorAdminId: string | null;
   referenceType: string | null;
   referenceId: string | null;
   reason: string | null;
@@ -77,4 +79,12 @@ export interface AdjustmentResult {
   movementId: string;
   movementType: StockMovementType;
   quantityAfter: number;
+}
+
+export interface StockDiscrepancy {
+  productId: string;
+  sku: string | null;
+  stockQuantity: number;
+  ledgerQuantity: number;
+  difference: number;
 }

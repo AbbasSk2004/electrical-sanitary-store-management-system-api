@@ -1,3 +1,4 @@
+import { StockWrite, type StockWriteContext } from '../inventory/stock-write';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
@@ -63,8 +64,11 @@ export class PurchasesController {
   @ApiOperation({
     summary: 'Record a purchase: increases stock and recalculates weighted average cost',
   })
-  create(@Body() dto: CreatePurchaseDto): Promise<PurchaseCreationResult> {
-    return this.purchases.create(dto);
+  create(
+    @Body() dto: CreatePurchaseDto,
+    @StockWrite() context: StockWriteContext,
+  ): Promise<PurchaseCreationResult> {
+    return this.purchases.create(dto, context);
   }
 
   @Post(':id/returns')
@@ -73,7 +77,8 @@ export class PurchasesController {
   createReturn(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreatePurchaseReturnDto,
+    @StockWrite() context: StockWriteContext,
   ): Promise<PurchaseReturnDetail> {
-    return this.purchases.createReturn(id, dto);
+    return this.purchases.createReturn(id, dto, context);
   }
 }

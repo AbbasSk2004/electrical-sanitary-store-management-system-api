@@ -15,6 +15,7 @@ import { trimOrUndefined } from '../../common/utils/transform.util';
 import { IsCloudinaryPublicId, IsImageUrl } from '../../common/validators/image.decorator';
 import { MoneyField } from '../../common/validators/money.decorator';
 import { CountedQuantityField } from '../../common/validators/quantity.decorator';
+import { v } from '../../common/i18n/message.helper';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -24,15 +25,22 @@ const toInt = ({ value }: { value: unknown }): unknown =>
 
 export class CreateProductDto {
   @Transform(trim)
-  @IsString({ message: 'الاسم يجب أن يكون نصاً' })
+  @IsString({ message: v('validation.nameMustBeString') })
   // `@IsNotEmpty` matters as much as `@MaxLength`: a string of spaces is trimmed to
   // nothing by the `Transform` above, and without this a blank product name would
   // be saved happily — and then shown to customers on the storefront.
-  @IsNotEmpty({ message: 'الاسم مطلوب' })
-  @MaxLength(200, { message: 'الاسم طويل جداً (الحد 200 حرف)' })
+  @IsNotEmpty({ message: v('validation.nameRequired') })
+  @MaxLength(200, { message: v('validation.nameTooLong200') })
   name!: string;
 
-  @IsUUID('4', { message: 'التصنيف غير صالح' })
+  /** Arabic translation of the product name (optional; falls back to `name`). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200, { message: v('validation.nameTooLong200') })
+  nameAr?: string;
+
+  @IsUUID('4', { message: v('validation.categoryInvalid') })
   categoryId!: string;
 
   /**
@@ -46,27 +54,41 @@ export class CreateProductDto {
   @IsOptional()
   @Transform(trimOrUndefined)
   @IsString()
-  @MaxLength(60, { message: 'رمز المنتج طويل جداً (الحد 60 حرف)' })
+  @MaxLength(60, { message: v('validation.skuTooLong') })
   sku?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)
   @IsString()
-  @MaxLength(100, { message: 'العلامة التجارية طويلة جداً (الحد 100 حرف)' })
+  @MaxLength(100, { message: v('validation.brandTooLong') })
   brand?: string;
 
   @IsOptional()
   @Transform(trimOrUndefined)
   @IsString()
-  @MaxLength(4000, { message: 'الوصف طويل جداً (الحد 4000 حرف)' })
+  @MaxLength(4000, { message: v('validation.descriptionTooLong4000') })
   description?: string;
+
+  /** Arabic translation of the description (optional; falls back to `description`). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(4000, { message: v('validation.descriptionTooLong4000') })
+  descriptionAr?: string;
 
   /** Unit of sale shown to customers: piece, metre, box, roll… */
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @MaxLength(20, { message: 'وحدة البيع طويلة جداً (الحد 20 حرف)' })
+  @MaxLength(20, { message: v('validation.unitTooLong') })
   unit?: string;
+
+  /** Arabic translation of the unit (optional; falls back to `unit`). */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(20, { message: v('validation.unitTooLong') })
+  unitAr?: string;
 
   /** The cost basis. Used for inventory valuation and for COGS of future sales. */
   @MoneyField({ allowZero: true, scale: 4 })
@@ -77,12 +99,12 @@ export class CreateProductDto {
 
   @IsOptional()
   @Transform(toInt)
-  @IsInt({ message: 'يجب أن يكون حد إعادة الطلب عدداً صحيحاً' })
-  @Min(0, { message: 'الحد الأدنى لحد إعادة الطلب صفر' })
+  @IsInt({ message: v('validation.minimumStockInt') })
+  @Min(0, { message: v('validation.minimumStockMin') })
   minimumStock?: number;
 
   @IsOptional()
-  @IsBoolean({ message: 'حالة التفعيل يجب أن تكون صحيحاً أو خاطئاً' })
+  @IsBoolean({ message: v('validation.isActiveBoolean') })
   isActive?: boolean;
 
   /**
@@ -102,12 +124,19 @@ export class UpdateProductDto {
   @IsOptional()
   @Transform(trim)
   @IsString()
-  @IsNotEmpty({ message: 'الاسم مطلوب' })
+  @IsNotEmpty({ message: v('validation.nameRequired') })
   @MaxLength(200)
   name?: string;
 
+  /** Arabic translation of the product name; an empty string clears it. */
   @IsOptional()
-  @IsUUID('4', { message: 'التصنيف غير صالح' })
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200)
+  nameAr?: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: v('validation.categoryInvalid') })
   categoryId?: string;
 
   @IsOptional()
@@ -128,11 +157,25 @@ export class UpdateProductDto {
   @MaxLength(4000)
   description?: string;
 
+  /** Arabic translation of the description; an empty string clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(4000)
+  descriptionAr?: string;
+
   @IsOptional()
   @Transform(trim)
   @IsString()
   @MaxLength(20)
   unit?: string;
+
+  /** Arabic translation of the unit; an empty string clears it. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(20)
+  unitAr?: string;
 
   /**
    * Editing the cost basis is allowed, and deliberately does **not** touch
@@ -144,18 +187,23 @@ export class UpdateProductDto {
   @MoneyField({ allowZero: true, scale: 4 })
   costPrice?: string;
 
+  /** Compare the last displayed basis under the stock lock before editing it. */
+  @IsOptional()
+  @MoneyField({ allowZero: true, scale: 4 })
+  expectedCostPrice?: string;
+
   @IsOptional()
   @MoneyField()
   sellingPrice?: string;
 
   @IsOptional()
   @Transform(toInt)
-  @IsInt({ message: 'يجب أن يكون حد إعادة الطلب عدداً صحيحاً' })
-  @Min(0, { message: 'الحد الأدنى لحد إعادة الطلب صفر' })
+  @IsInt({ message: v('validation.minimumStockInt') })
+  @Min(0, { message: v('validation.minimumStockMin') })
   minimumStock?: number;
 
   @IsOptional()
-  @IsBoolean({ message: 'حالة التفعيل يجب أن تكون صحيحاً أو خاطئاً' })
+  @IsBoolean({ message: v('validation.isActiveBoolean') })
   isActive?: boolean;
 }
 
@@ -177,7 +225,7 @@ export class AddProductImageDto {
 
 export class ReorderProductImagesDto {
   @IsArray()
-  @IsUUID('4', { each: true, message: 'الصور يجب أن تحتوي على معرّفات صالحة' })
+  @IsUUID('4', { each: true, message: v('validation.imageIdsInvalid') })
   imageIds!: string[];
 }
 

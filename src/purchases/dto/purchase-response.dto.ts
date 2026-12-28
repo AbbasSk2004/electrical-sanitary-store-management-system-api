@@ -4,6 +4,8 @@
  */
 
 export interface PurchaseLineItem {
+  returnedQuantity: number;
+  returnedAmount: string;
   id: string;
   productId: string;
   productName: string;

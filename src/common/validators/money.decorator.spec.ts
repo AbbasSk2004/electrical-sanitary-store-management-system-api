@@ -67,6 +67,13 @@ describe('money validation', () => {
     expect(await errorsFor(MoneyProbe, { ...validMoney(), cost: '4.3182' })).toEqual({});
   });
 
+  it('enforces the eight integer digits available for NUMERIC(12,4)', async () => {
+    expect(await errorsFor(MoneyProbe, { ...validMoney(), cost: '99999999.9999' })).toEqual({});
+    expect(await errorsFor(MoneyProbe, { ...validMoney(), cost: '100000000' })).toHaveProperty(
+      'cost',
+    );
+  });
+
   it('rejects a missing required amount', async () => {
     const payload = validMoney();
     delete payload.required;

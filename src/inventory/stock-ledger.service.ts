@@ -1,10 +1,13 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, StockMovementType } from '@prisma/client';
 
-import { StockReferenceType } from '../common/constants/stock.constants';
+import { MAX_STOCK_QUANTITY, StockReferenceType } from '../common/constants/stock.constants';
+import { localizedName } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
 
 /** Everything needed to write one line of the stock ledger. */
 export interface StockMovementInput {
+  actorAdminId?: string;
   productId: string;
   type: StockMovementType;
   /** Signed: positive adds stock, negative removes it. Never zero. */
@@ -40,8 +43,10 @@ export interface DecreaseStockContext {
 export interface LockedProduct {
   id: string;
   name: string;
+  nameAr: string | null;
   sku: string | null;
   unit: string;
+  unitAr: string | null;
   stockQuantity: number;
   costPrice: Prisma.Decimal;
   /** Retail price, so a sale can fall back to it without a second query. */
@@ -122,8 +127,10 @@ export class StockLedgerService {
     return tx.$queryRaw<LockedProduct[]>(Prisma.sql`
       SELECT id,
              name,
+             name_ar        AS "nameAr",
              sku,
              unit,
+             unit_ar        AS "unitAr",
              stock_quantity AS "stockQuantity",
              cost_price     AS "costPrice",
              selling_price  AS "sellingPrice",
@@ -142,14 +149,17 @@ export class StockLedgerService {
     input: StockMovementInput,
   ): Promise<StockMovementResult> {
     if (input.quantity <= 0) {
-      throw new ConflictException('حركة الزيادة تتطلب كمية موجبة');
+      throw new ConflictException(msg('stock.increaseRequiresPositive'));
     }
 
-    const product = await tx.product.update({
-      where: { id: input.productId },
+    // The caller holds or just created the product. A non-matching row here
+    // means that the increment would overflow the PostgreSQL INTEGER column.
+    const [product] = await tx.product.updateManyAndReturn({
+      where: { id: input.productId, stockQuantity: { lte: MAX_STOCK_QUANTITY - input.quantity } },
       data: { stockQuantity: { increment: input.quantity } },
       select: { stockQuantity: true },
     });
+    if (!product) throw new ConflictException(msg('stock.quantityLimit'));
 
     return this.record(tx, input, product.stockQuantity);
   }
@@ -165,7 +175,7 @@ export class StockLedgerService {
     context: DecreaseStockContext = {},
   ): Promise<StockMovementResult> {
     if (input.quantity <= 0) {
-      throw new ConflictException('حركة النقصان تتطلب كمية موجبة');
+      throw new ConflictException(msg('stock.decreaseRequiresPositive'));
     }
 
     // The guard lives in the WHERE clause, so the check and the write are one
@@ -181,14 +191,14 @@ export class StockLedgerService {
       // transaction can simply be aborted with a message the owner can act on.
       const current = await tx.product.findUnique({
         where: { id: input.productId },
-        select: { name: true, stockQuantity: true },
+        select: { name: true, nameAr: true, stockQuantity: true },
       });
 
-      const label = current?.name ?? context.productLabel ?? input.productId;
+      const label = current ? localizedName(current) : (context.productLabel ?? input.productId);
       const available = current?.stockQuantity ?? 0;
 
       throw new ConflictException(
-        `لا يتوفر مخزون كافٍ لـ «${label}». المتوفر: ${available}، المطلوب: ${input.quantity}.`,
+        msg('stock.insufficient', { name: label, available, requested: input.quantity }),
       );
     }
 
@@ -224,7 +234,7 @@ export class StockLedgerService {
     quantityAfter: number,
   ): Promise<StockMovementResult> {
     if (input.quantity === 0) {
-      throw new ConflictException('يجب أن تغيّر حركة المخزون الكمية');
+      throw new ConflictException(msg('stock.mustChangeQuantity'));
     }
 
     const movement = await tx.stockMovement.create({
@@ -233,6 +243,7 @@ export class StockLedgerService {
         type: input.type,
         quantity: input.quantity,
         quantityAfter,
+        actorAdminId: input.actorAdminId ?? null,
         referenceType: input.referenceType,
         referenceId: input.referenceId ?? null,
         reason: input.reason ?? null,

@@ -6,6 +6,8 @@ import {
   PaginatedResult,
   paginationSkip,
 } from '../common/dto/pagination.dto';
+import { localizedDescription, localizedName } from '../common/i18n/localize';
+import { msg } from '../common/i18n/message.helper';
 import { generateUniqueSlug } from '../common/utils/slug.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
@@ -15,8 +17,10 @@ import { UpdateCategoryDto } from './dto/update-category.dto';
 const CATEGORY_SELECT = {
   id: true,
   name: true,
+  nameAr: true,
   slug: true,
   description: true,
+  descriptionAr: true,
   imageUrl: true,
   sortOrder: true,
   isActive: true,
@@ -26,9 +30,17 @@ const CATEGORY_SELECT = {
 
 export interface CategoryResponse {
   id: string;
+  /** Display name in the request's language. */
   name: string;
+  /** Arabic translation of the name, for editing. */
+  nameEn: string;
+  nameAr: string | null;
   slug: string;
+  /** Display description in the request's language. */
   description: string | null;
+  /** Arabic translation of the description, for editing. */
+  descriptionEn: string | null;
+  descriptionAr: string | null;
   imageUrl: string | null;
   sortOrder: number;
   isActive: boolean;
@@ -54,8 +66,10 @@ export class CategoriesService {
     const category = await this.prisma.category.create({
       data: {
         name: dto.name,
+        nameAr: dto.nameAr || null,
         slug,
         description: dto.description ?? null,
+        descriptionAr: dto.descriptionAr || null,
         imageUrl: dto.imageUrl ?? null,
         sortOrder: dto.sortOrder ?? 0,
         isActive: dto.isActive ?? true,
@@ -71,7 +85,11 @@ export class CategoriesService {
       ...(query.isActive === undefined ? {} : { isActive: query.isActive }),
       ...(query.search
         ? {
-            OR: [{ name: { contains: query.search } }, { slug: { contains: query.search } }],
+            OR: [
+              { name: { contains: query.search } },
+              { nameAr: { contains: query.search } },
+              { slug: { contains: query.search } },
+            ],
           }
         : {}),
     };
@@ -102,11 +120,13 @@ export class CategoriesService {
    * timing out years later. 500 is far beyond any realistic category count.
    */
   async findOptions(): Promise<Array<{ id: string; name: string; isActive: boolean }>> {
-    return this.prisma.category.findMany({
-      select: { id: true, name: true, isActive: true },
+    const rows = await this.prisma.category.findMany({
+      select: { id: true, name: true, nameAr: true, isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       take: 500,
     });
+
+    return rows.map((row) => ({ id: row.id, name: localizedName(row), isActive: row.isActive }));
   }
 
   async findOne(id: string): Promise<CategoryResponse> {
@@ -116,7 +136,7 @@ export class CategoriesService {
     });
 
     if (!category) {
-      throw new NotFoundException('التصنيف غير موجود');
+      throw new NotFoundException(msg('notFound.category'));
     }
 
     return this.toResponse(category);
@@ -129,7 +149,7 @@ export class CategoriesService {
     });
 
     if (!existing) {
-      throw new NotFoundException('التصنيف غير موجود');
+      throw new NotFoundException(msg('notFound.category'));
     }
 
     // The slug follows the name, unless the name did not actually change.
@@ -144,8 +164,10 @@ export class CategoriesService {
       where: { id },
       data: {
         ...(dto.name === undefined ? {} : { name: dto.name }),
+        ...(dto.nameAr === undefined ? {} : { nameAr: dto.nameAr || null }),
         ...(slug === undefined ? {} : { slug }),
         ...(dto.description === undefined ? {} : { description: dto.description || null }),
+        ...(dto.descriptionAr === undefined ? {} : { descriptionAr: dto.descriptionAr || null }),
         ...(dto.imageUrl === undefined ? {} : { imageUrl: dto.imageUrl || null }),
         ...(dto.sortOrder === undefined ? {} : { sortOrder: dto.sortOrder }),
         ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
@@ -167,17 +189,19 @@ export class CategoriesService {
   async remove(id: string): Promise<{ deleted: true; id: string }> {
     const category = await this.prisma.category.findUnique({
       where: { id },
-      select: { id: true, name: true, _count: { select: { products: true } } },
+      select: { id: true, name: true, nameAr: true, _count: { select: { products: true } } },
     });
 
     if (!category) {
-      throw new NotFoundException('التصنيف غير موجود');
+      throw new NotFoundException(msg('notFound.category'));
     }
 
     if (category._count.products > 0) {
       throw new ConflictException(
-        `«${category.name}» لا يزال يحتوي على ${category._count.products} منتج. ` +
-          'انقلها أو عطّلها أولاً، أو عطّل هذا التصنيف بدلاً من حذفه.',
+        msg('category.deleteBlocked', {
+          name: localizedName(category),
+          count: category._count.products,
+        }),
       );
     }
 
@@ -194,8 +218,10 @@ export class CategoriesService {
   private toResponse(category: {
     id: string;
     name: string;
+    nameAr: string | null;
     slug: string;
     description: string | null;
+    descriptionAr: string | null;
     imageUrl: string | null;
     sortOrder: number;
     isActive: boolean;
@@ -205,9 +231,13 @@ export class CategoriesService {
   }): CategoryResponse {
     return {
       id: category.id,
-      name: category.name,
+      name: localizedName(category),
+      nameEn: category.name,
+      nameAr: category.nameAr,
       slug: category.slug,
-      description: category.description,
+      description: localizedDescription(category),
+      descriptionEn: category.description,
+      descriptionAr: category.descriptionAr,
       imageUrl: category.imageUrl,
       sortOrder: category.sortOrder,
       isActive: category.isActive,
