@@ -1,25 +1,16 @@
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { toBooleanOrUndefined, trimOrUndefined } from '../../common/utils/transform.util';
 import { v } from '../../common/i18n/message.helper';
-
-const trim = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+import { TranslationField } from '../../common/validators/translation.decorator';
 
 export class CreateSupplierDto {
-  @Transform(trim)
-  @IsString({ message: v('validation.nameMustBeString') })
-  @IsNotEmpty({ message: v('validation.nameRequired') })
-  @MaxLength(150, { message: v('validation.nameTooLong150') })
-  name!: string;
+  @TranslationField(150, 'validation.nameTooLong150', 'nameAr')
+  name?: string;
 
-  /** Arabic translation of the name (optional; falls back to `name`). */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(150, { message: v('validation.nameTooLong150') })
+  @TranslationField(150, 'validation.nameTooLong150')
   nameAr?: string;
 
   @IsOptional()
@@ -46,18 +37,10 @@ export class CreateSupplierDto {
 }
 
 export class UpdateSupplierDto {
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @IsNotEmpty({ message: v('validation.nameRequired') })
-  @MaxLength(150)
+  @TranslationField(150, 'validation.nameTooLong150')
   name?: string;
 
-  /** Arabic translation of the name; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(150)
+  @TranslationField(150, 'validation.nameTooLong150')
   nameAr?: string;
 
   @IsOptional()

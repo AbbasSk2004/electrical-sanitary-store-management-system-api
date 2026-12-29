@@ -8,6 +8,7 @@ import {
 } from '../common/dto/pagination.dto';
 import { localizedName } from '../common/i18n/localize';
 import { msg } from '../common/i18n/message.helper';
+import { validateTranslationPatch } from '../common/validators/translation.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSupplierDto, ListSuppliersQueryDto, UpdateSupplierDto } from './dto/supplier.dto';
 
@@ -54,7 +55,7 @@ export class SuppliersService {
   async create(dto: CreateSupplierDto): Promise<SupplierResponse> {
     const supplier = await this.prisma.supplier.create({
       data: {
-        name: dto.name,
+        name: dto.name || '',
         nameAr: dto.nameAr || null,
         phone: dto.phone ?? null,
         address: dto.address ?? null,
@@ -125,7 +126,12 @@ export class SuppliersService {
   }
 
   async update(id: string, dto: UpdateSupplierDto): Promise<SupplierResponse> {
-    await this.assertExists(id);
+    const existing = await this.prisma.supplier.findUnique({
+      where: { id },
+      select: { name: true, nameAr: true },
+    });
+    if (!existing) throw new NotFoundException(msg('notFound.supplier'));
+    validateTranslationPatch(['name'], dto, existing);
 
     const supplier = await this.prisma.supplier.update({
       where: { id },
@@ -172,17 +178,6 @@ export class SuppliersService {
     await this.prisma.supplier.delete({ where: { id } });
 
     return { deleted: true, id };
-  }
-
-  private async assertExists(id: string): Promise<void> {
-    const supplier = await this.prisma.supplier.findUnique({
-      where: { id },
-      select: { id: true },
-    });
-
-    if (!supplier) {
-      throw new NotFoundException(msg('notFound.supplier'));
-    }
   }
 
   private toResponse(supplier: {

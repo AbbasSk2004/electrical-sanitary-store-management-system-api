@@ -11,9 +11,10 @@ import {
   PaginatedResult,
   paginationSkip,
 } from '../common/dto/pagination.dto';
-import { localizedDescription, localizedName } from '../common/i18n/localize';
+import { localizedDescription, localizedFor, localizedName } from '../common/i18n/localize';
 import { msg } from '../common/i18n/message.helper';
 import { money, sumMoney } from '../common/utils/money.util';
+import { validateTranslationPatch } from '../common/validators/translation.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateExpenseCategoryDto,
@@ -48,17 +49,10 @@ export class ExpensesService {
   // ── Expense categories ────────────────────────────────────────────────────
 
   async createCategory(dto: CreateExpenseCategoryDto): Promise<ExpenseCategoryResponse> {
-    const existing = await this.prisma.expenseCategory.findUnique({
-      where: { name: dto.name },
-      select: { id: true },
-    });
-
-    if (existing) {
-      throw new ConflictException(msg('expenseCategory.duplicate', { name: dto.name }));
-    }
+    await this.assertCategoryNameFree(localizedFor('en', dto.name, dto.nameAr));
 
     const category = await this.prisma.expenseCategory.create({
-      data: { name: dto.name, nameAr: dto.nameAr || null, isActive: dto.isActive ?? true },
+      data: { name: dto.name || '', nameAr: dto.nameAr || null, isActive: dto.isActive ?? true },
       select: this.categorySelect(),
     });
 
@@ -80,21 +74,17 @@ export class ExpensesService {
   ): Promise<ExpenseCategoryResponse> {
     const existing = await this.prisma.expenseCategory.findUnique({
       where: { id },
-      select: { id: true, name: true },
+      select: { id: true, name: true, nameAr: true },
     });
 
     if (!existing) {
       throw new NotFoundException(msg('notFound.expenseCategory'));
     }
 
-    if (dto.name && dto.name !== existing.name) {
-      const clash = await this.prisma.expenseCategory.findUnique({
-        where: { name: dto.name },
-        select: { id: true },
-      });
-      if (clash) {
-        throw new ConflictException(msg('expenseCategory.duplicate', { name: dto.name }));
-      }
+    validateTranslationPatch(['name'], dto, existing);
+    const name = localizedFor('en', dto.name ?? existing.name, dto.nameAr ?? existing.nameAr);
+    if (name !== localizedFor('en', existing.name, existing.nameAr)) {
+      await this.assertCategoryNameFree(name, id);
     }
 
     const category = await this.prisma.expenseCategory.update({
@@ -144,7 +134,7 @@ export class ExpensesService {
       data: {
         expenseCategoryId: dto.expenseCategoryId,
         amount: money(dto.amount),
-        description: dto.description,
+        description: dto.description || '',
         descriptionAr: dto.descriptionAr || null,
         expenseDate: new Date(dto.expenseDate),
       },
@@ -207,7 +197,8 @@ export class ExpensesService {
   }
 
   async update(id: string, dto: UpdateExpenseDto): Promise<ExpenseResponse> {
-    await this.assertExists(id);
+    const existing = await this.getExpenseText(id);
+    validateTranslationPatch(['description'], dto, existing);
 
     if (dto.expenseCategoryId) {
       await this.assertCategoryExists(dto.expenseCategoryId);
@@ -231,7 +222,7 @@ export class ExpensesService {
   }
 
   async remove(id: string): Promise<{ deleted: true; id: string }> {
-    await this.assertExists(id);
+    await this.getExpenseText(id);
     await this.prisma.expense.delete({ where: { id } });
 
     return { deleted: true, id };
@@ -291,15 +282,27 @@ export class ExpensesService {
     };
   }
 
-  private async assertExists(id: string): Promise<void> {
+  private async assertCategoryNameFree(name: string, excludeId?: string): Promise<void> {
+    const clash = await this.prisma.expenseCategory.findFirst({
+      where: {
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+        OR: [{ name }, { name: '', nameAr: name }],
+      },
+      select: { id: true },
+    });
+    if (clash) throw new ConflictException(msg('expenseCategory.duplicate', { name }));
+  }
+
+  private async getExpenseText(id: string) {
     const expense = await this.prisma.expense.findUnique({
       where: { id },
-      select: { id: true },
+      select: { description: true, descriptionAr: true },
     });
 
     if (!expense) {
       throw new NotFoundException(msg('notFound.expense'));
     }
+    return expense;
   }
 
   private async assertCategoryExists(id: string): Promise<void> {

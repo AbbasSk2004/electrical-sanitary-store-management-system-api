@@ -1,10 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
-import { DEFAULT_SETTINGS, SETTING_KEYS, SettingKey } from '../common/constants/settings.constants';
+import {
+  DEFAULT_SETTINGS,
+  PUBLIC_SETTING_KEYS,
+  SETTING_KEYS,
+  SettingKey,
+} from '../common/constants/settings.constants';
 import { Locale } from '../common/i18n/locale';
 import { currentLocale } from '../common/i18n/locale-context';
 import { localizedFor } from '../common/i18n/localize';
+import { validateTranslationPatch } from '../common/validators/translation.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { ImageStorageService } from '../uploads/image-storage.service';
 import { AdminStoreSettings, PublicStoreSettings } from './dto/store-settings.dto';
@@ -61,7 +67,7 @@ export class SettingsService {
 
   /** All settings, with seeded defaults filling any key that was never written. */
   async getAdminSettings(): Promise<AdminStoreSettings> {
-    return this.toAdminSettings(await this.readValues());
+    return this.toAdminSettings(this.withDefaults(await this.readValues()));
   }
 
   /**
@@ -71,7 +77,7 @@ export class SettingsService {
    * credential value is ever loaded into memory on this path.
    */
   async getPublicSettings(): Promise<PublicStoreSettings> {
-    return this.toPublicSettings(await this.readValues());
+    return this.toPublicSettings(this.withDefaults(await this.readValues(PUBLIC_SETTING_KEYS)));
   }
 
   /**
@@ -93,7 +99,8 @@ export class SettingsService {
    * something already deleted.
    */
   async update(dto: UpdateSettingsDto): Promise<AdminStoreSettings> {
-    const current = await this.readValues();
+    const stored = await this.readValues();
+    const current = this.withDefaults(stored);
 
     // Only the keys whose value actually differs are written. The form sends a
     // snapshot of what the owner typed, which is usually identical to what is
@@ -108,7 +115,7 @@ export class SettingsService {
       }
 
       const value = String(incoming);
-      if (value !== current[key]) {
+      if (value !== stored[key]) {
         changed.set(key, value);
       }
     }
@@ -131,11 +138,22 @@ export class SettingsService {
       }
     }
 
+    // Resolve missing translations exactly as a subsequent read would. A sample
+    // default must never satisfy the other half of a newly saved pair.
+    const next = this.toAdminSettings(
+      this.withDefaults({ ...stored, ...Object.fromEntries(changed) }),
+    );
+    validateTranslationPatch(
+      ['storeName', 'tagline', 'description', 'address', 'openingHours'],
+      dto,
+      next,
+    );
+
     // Nothing to persist: report the settings as they are. This is what makes a
     // save that changed nothing cost one read instead of a write round trip per
     // field.
     if (changed.size === 0) {
-      return this.toAdminSettings(current);
+      return next;
     }
 
     // One statement for every changed key, whatever the count.
@@ -164,27 +182,20 @@ export class SettingsService {
       await this.imageStorage.delete(previousPublicId);
     }
 
-    // The written values are known here, so there is no reason to read them back.
-    return this.toAdminSettings({ ...current, ...Object.fromEntries(changed) });
+    return next;
   }
 
-  /**
-   * Read every setting, falling back to seeded defaults.
-   * One query, then a pure merge — no per-key round trips.
-   */
-  private async readValues(): Promise<Record<SettingKey, string>> {
-    const rows = await this.prisma.setting.findMany({ select: { key: true, value: true } });
+  private async readValues(keys?: SettingKey[]): Promise<Partial<Record<SettingKey, string>>> {
+    const rows = await this.prisma.setting.findMany({
+      where: { key: { in: keys ?? Object.values(SETTING_KEYS) } },
+      select: { key: true, value: true },
+    });
+    return Object.fromEntries(rows.map(({ key, value }) => [key, value]));
+  }
 
-    const values = { ...DEFAULT_SETTINGS };
-    for (const row of rows) {
-      if (row.key in values) {
-        values[row.key as SettingKey] = row.value;
-      }
-    }
-
-    // Keep demo translations only for entirely default settings. A shop
-    // that has customized a base value needs its own translation or fallback.
-    const stored = new Set(rows.map((row) => row.key));
+  /** Only pairs that have never been edited use the sample defaults. */
+  private withDefaults(stored: Partial<Record<SettingKey, string>>): Record<SettingKey, string> {
+    const values = { ...DEFAULT_SETTINGS, ...stored };
     for (const [base, translated] of [
       [SETTING_KEYS.storeName, SETTING_KEYS.storeNameAr],
       [SETTING_KEYS.storeTagline, SETTING_KEYS.storeTaglineAr],
@@ -192,7 +203,10 @@ export class SettingsService {
       [SETTING_KEYS.storeAddress, SETTING_KEYS.storeAddressAr],
       [SETTING_KEYS.storeOpeningHours, SETTING_KEYS.storeOpeningHoursAr],
     ] as const) {
-      if (stored.has(base) && !stored.has(translated)) values[translated] = '';
+      if (stored[base] !== undefined || stored[translated] !== undefined) {
+        values[base] = stored[base] ?? '';
+        values[translated] = stored[translated] ?? '';
+      }
     }
 
     return values;
@@ -221,10 +235,8 @@ export class SettingsService {
   /**
    * Typed public projection. Reads only the public allow-list, never a private key.
    *
-   * Localizable fields follow the request locale: Arabic mode resolves the `*Ar`
-   * setting, falling back to the base value when it is blank; English mode uses
-   * the base value. `locale = null` skips localization and returns the raw base
-   * values — used by the admin projection so the edit form sees both languages.
+   * Prefer the requested translation and fall back in either direction.
+   * A null locale returns the original English value for the admin editor.
    */
   private toPublicSettings(
     values: Record<SettingKey, string>,
@@ -234,10 +246,7 @@ export class SettingsService {
       if (locale === null) {
         return values[base];
       }
-      // Treat a blank translation as absent, so Arabic mode falls back to the
-      // base value rather than rendering an empty header or address.
-      const ar = values[arabic].trim();
-      return localizedFor(locale, values[base], ar === '' ? null : ar);
+      return localizedFor(locale, values[base], values[arabic]);
     };
 
     return {

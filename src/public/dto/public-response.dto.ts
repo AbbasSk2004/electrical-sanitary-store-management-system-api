@@ -56,7 +56,6 @@ export interface PublicCategorySummary {
   name: string;
   slug: string;
   description: string | null;
-  imageUrl: string | null;
   /** How many active products the category currently holds. */
   productCount: number;
 }

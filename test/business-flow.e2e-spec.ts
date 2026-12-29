@@ -27,6 +27,7 @@ describe('Business flow (e2e)', () => {
 
     const category = await write(session, 'post', '/api/admin/categories').send({
       name: `E2E Category ${harness.unique}`,
+      description: 'Electrical supplies',
     });
     categoryId = category.body.data.id;
 
@@ -54,8 +55,9 @@ describe('Business flow (e2e)', () => {
       const response = await write(session, 'post', '/api/admin/products').send({
         name: `E2E Breaker ${harness.unique}`,
         categoryId,
-        sku: `E2E-${harness.unique}`,
         unit: 'piece',
+        description: 'Electrical part',
+        sku: `E2E-${harness.unique}`,
         costPrice: '4.2500',
         sellingPrice: '7.50',
         minimumStock: 10,
@@ -85,6 +87,8 @@ describe('Business flow (e2e)', () => {
         const response = await write(session, 'post', '/api/admin/products').send({
           name: `Bad opening ${harness.unique}`,
           categoryId,
+          unit: 'piece',
+          description: 'Electrical part',
           costPrice: '1.0000',
           sellingPrice: '2.00',
           openingStockQuantity,
@@ -106,6 +110,8 @@ describe('Business flow (e2e)', () => {
       const first = await write(session, 'post', '/api/admin/products').send({
         name: `No SKU one ${harness.unique}`,
         categoryId,
+        unit: 'piece',
+        description: 'Electrical part',
         sku: '',
         costPrice: '1.0000',
         sellingPrice: '2.00',
@@ -114,6 +120,8 @@ describe('Business flow (e2e)', () => {
       const second = await write(session, 'post', '/api/admin/products').send({
         name: `No SKU two ${harness.unique}`,
         categoryId,
+        unit: 'piece',
+        description: 'Electrical part',
         sku: '',
         costPrice: '1.0000',
         sellingPrice: '2.00',
@@ -128,6 +136,8 @@ describe('Business flow (e2e)', () => {
       const third = await write(session, 'post', '/api/admin/products').send({
         name: `No SKU three ${harness.unique}`,
         categoryId,
+        unit: 'piece',
+        description: 'Electrical part',
         sku: '   ',
         costPrice: '1.0000',
         sellingPrice: '2.00',
@@ -141,15 +151,18 @@ describe('Business flow (e2e)', () => {
       const response = await write(session, 'post', '/api/admin/products').send({
         name: `Blank fields ${harness.unique}`,
         categoryId,
+        unit: 'piece',
         brand: '  ',
         description: '',
+        descriptionAr: 'وصف بالعربية',
         costPrice: '1.0000',
         sellingPrice: '2.00',
       });
 
       expect(response.status).toBe(201);
       expect(response.body.data.brand).toBeNull();
-      expect(response.body.data.description).toBeNull();
+      expect(response.body.data.descriptionEn).toBeNull();
+      expect(response.body.data.description).toBe('وصف بالعربية');
     });
   });
 
@@ -664,6 +677,8 @@ describe('Business flow (e2e)', () => {
       const created = await write(session, 'post', '/api/admin/products').send({
         name: `E2E Disposable ${harness.unique}`,
         categoryId,
+        unit: 'piece',
+        description: 'Electrical part',
         costPrice: '1.0000',
         sellingPrice: '2.00',
         openingStockQuantity: 3,
@@ -687,6 +702,8 @@ describe('Business flow (e2e)', () => {
         .send({
           name: `E2E Unused ${harness.unique}`,
           categoryId,
+          unit: 'piece',
+          description: 'Electrical part',
           costPrice: '1.00',
           sellingPrice: '2.00',
         })

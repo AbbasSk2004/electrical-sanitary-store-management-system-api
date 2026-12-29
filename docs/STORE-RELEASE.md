@@ -1,12 +1,10 @@
 # Store database release checklist
 
-**Release decision on 28 December 2026 — publish the backend first.**
-The owner approved the inventory migration and Aiven verification passed
-at 22:02 UTC. Prisma reported no pending migrations. The new API checks the
-schema before listening. Wait for the intended Render revision to serve
-healthy responses before publishing the Vercel frontend. Render was last
-configured to deploy backend `main` after CI passes. Current host settings
-and preview triggers could not be independently confirmed.
+**All four production migrations were verified on 29 December 2026 at
+09:30 UTC.** The bilingual editor release needs no further database command.
+Keep the applied SQL unchanged. Publish backend `main` first, confirm that
+Render serves the new revision and passes readiness, then publish frontend
+`main`. The two repositories deploy independently.
 
 ## Database and migration history
 
@@ -21,6 +19,25 @@ is complete. Use only `prisma/migrations` with the PostgreSQL client.
 | [20261117000000_postgresql_baseline](../prisma/migrations/20261117000000_postgresql_baseline/migration.sql) | Applied. The baseline checksum matched. |
 | [20261227000000_add_bilingual_catalog_fields](../prisma/migrations/20261227000000_add_bilingual_catalog_fields/migration.sql) | Applied with approval. All eight fields and all 67 product name pairs were verified on 28 December at 19:09 UTC. |
 | [20261228000000_protect_stock_writes](../prisma/migrations/20261228000000_protect_stock_writes/migration.sql) | Applied with separate approval. This was the only pending migration. A new connection verified all three checksums and the inventory schema. |
+| [20261229000000_expense_category_display_name](../prisma/migrations/20261229000000_expense_category_display_name/migration.sql) | Applied on 29 December at 09:30 UTC. The replacement index is valid and unique. All four checksums matched. |
+
+### Production checks after the expense category migration
+
+Prisma identified one pending migration before the change and reported the
+schema up to date afterwards. A new connection verified the expression on
+`expense_categories_display_name_key` and the removal of the English-only
+index. Both checks used read-only transactions with verified TLS.
+
+Row counts and content fingerprints matched across all 18 business tables,
+including 67 bilingual products, 67 product images and seven expense
+categories. Both checks found zero duplicate or blank expense category
+names, negative balances, stock discrepancies, over-returned lines or
+incomplete stock requests. The owner chose to use an existing backup.
+No new backup or restore was performed for this migration.
+
+The existing Render readiness endpoint, Vercel homepage and public catalog
+requests in both languages returned HTTP 200 after the database change.
+Repeat those checks on the new application revisions after publishing.
 
 ### Production checks after the stock migration
 
@@ -46,10 +63,9 @@ Recheck current counts against legitimate product edits since that snapshot.
 ## Bilingual fields
 
 Each field below is nullable, uses `public.mysql_unicode_ci` and has no
-default or new index. The migration copied the original text into the new
-fields. A copied value is not proof of translation. Arabic display falls back
-to the base field when a translation is absent. Admin forms edit the two
-values independently.
+default. Display values fall back to the populated language in either
+direction. Admin forms edit the two values independently. Expense category
+names are unique on `COALESCE(NULLIF(name, ''), name_ar)`.
 
 | Table | SQL column | Prisma field | Type |
 | --- | --- | --- | --- |
@@ -71,52 +87,35 @@ remain subject to owner review.
 
 ## Owner release sequence
 
-The production database steps are complete for this release. **Do not run
-the migrations again.** If the revision and database state still match this
-record, continue from the code review to the backend publication in step 6.
-Steps 2–5 document the upgrade path for an environment still on the
-bilingual schema.
-
-1. **Review the release.** Confirm the source and rollback revisions for both
-   services. Review new files alongside tracked edits. Keep private settings,
-   recordings, archives and local test artifacts out of the change. Use a
-   non-deploying review branch with no production access if available.
-   Run the [backend gates](../README.md#tests) and the frontend's unit, build
-   and isolated browser checks.
-2. **Establish the target and recovery point.** Obtain specific approval for
-   the stock migration. Schedule a quiet window and pause stock, catalog and
-   financial writes. Keep the previous revisions available. Confirm the actual
-   Render database destination against the intended Aiven service privately.
-   Check a fresh [verified recovery point](BACKUP-RECOVERY.md) taken after the
-   product translations. Check the backup and restore evidence and allow for
-   later writes. The pre-translation archive alone cannot recover the current
-   catalog. Keep certificate and hostname verification enabled throughout.
-3. **Run the read-only checks below.** Stop on an unexpected result. Compare
-   the database migration checksums with the exact reviewed SQL files. Confirm
-   that only the stock migration remains pending. If it already completed,
-   verify the resulting schema and investigate any drift before proceeding.
-4. **Apply the approved change once.** From the reviewed backend release with
-   locked dependencies installed, use the approved migration role and private
-   `DATABASE_URL` and `DATABASE_SSL_CA_FILE` settings. Keep secrets out of
-   arguments and output. Confirm the migration directory contains exactly the
-   three entries above. Only then run `npm run db:deploy`. Prisma applies
-   **every pending migration**. Keep this command out of Render builds,
-   startup and ordinary CI against production.
-5. **Verify the result before publishing backend `main`.** Repeat the checks
-   below and confirm the data counts are unchanged. Record the completed
-   migration, timestamp and reviewed revision. Keep the write pause until
-   compatible revisions are serving.
-6. **Release the backend first.** Require a successful Backend CI run for
+1. **Check both repositories.** Include the new source files, the SQL file
+   already applied in production and the frontend lockfile. Exclude private
+   settings, archives, recordings and local test output. Keep the last
+   serving revisions available for rollback. Run the
+   [backend checks](../README.md#tests) and the frontend's unit, build and
+   isolated browser checks.
+2. **Confirm the schema.** The production state for this release is the
+   final column of the verification table below. Investigate unexpected
+   differences before publishing. Keep production migrations out of
+   Render builds, application startup and ordinary CI.
+3. **Publish backend `main` first.** Require a successful Backend CI run for
    the intended commit. Check the serving Render revision, `GET /api/ready`,
    existing public data in both languages, and read-only admin reports. Check
    `GET /api/admin/inventory/reconciliation` with an authorized session.
    Expect `data.meta.total` to be zero. Follow the
    [Render procedure](RENDER-DEPLOYMENT.md) for readiness and rollback.
-7. **Release the frontend second.** Check the Vercel revision, server API
+4. **Publish frontend `main` second.** Check the Vercel revision, server API
    origins, proxy, existing session, language switch, text direction and
    dashboard totals for a matching report period. Use existing records only.
    Resume writes after the checks pass. Confirm the next scheduled backup
    includes the request table and actor column.
+
+For future database changes, confirm the intended Aiven target, the
+[recovery point](BACKUP-RECOVERY.md) and the exact pending migrations
+with the owner. Schedule a quiet window and pause writes. Use an approved
+migration role, verified TLS and private `DATABASE_URL` and
+`DATABASE_SSL_CA_FILE` settings. Prisma's `npm run db:deploy` applies
+**every pending migration**. Compare the checksums, schema and business
+data before and after the operation.
 
 ## Read-only verification
 
@@ -133,14 +132,15 @@ reports aggregate counts and schema metadata, and rolls back. Inspect the
 results even if the command succeeds. A zero exit status only confirms that
 the statements ran.
 
-| Check | Before the stock migration | After the stock migration |
+| Check | Before the expense category migration | After the expense category migration |
 | --- | --- | --- |
 | PostgreSQL | Expected version number `180007`, UTF-8, stored and installed ICU versions match (verified `153.128`) | Same. Resolve any version change before relying on the rehearsal. |
-| Prisma history | First two migrations completed, no unexplained failures, rollbacks or checksum changes | All three completed with matching checksums |
+| Prisma history | First three migrations completed, no unexplained failures, rollbacks or checksum changes | All four completed with matching checksums |
+| Expense categories | Zero duplicate display names and a valid unique `expense_categories_name_key` | Zero duplicates and a valid unique `expense_categories_display_name_key` in place of the previous index |
 | Catalog | Eight fields as listed above. Compare name pairs with the current catalog. | Identical fields, product count and paired-name count |
 | Ledger and returns | Zero negative balances, stock discrepancies and over-returned sales or purchase lines | All four counts remain zero |
-| Inventory columns | Both inventory result sets empty | Nullable `stock_movements.actor_admin_id varchar(191)` plus five `stock_requests` columns |
-| Constraints | Neither new constraint present | Validated `products_stock_nonnegative` and `stock_requests_pkey (admin_id, key)` |
+| Inventory columns | Nullable `stock_movements.actor_admin_id varchar(191)` plus five `stock_requests` columns | Unchanged |
+| Constraints | Validated `products_stock_nonnegative` and `stock_requests_pkey (admin_id, key)` | Unchanged |
 
 The request table holds `admin_id`, a case-sensitive `key` using collation
 `C`, `payload_hash`, `response` and `created_at`. After the migration, this
@@ -152,10 +152,10 @@ FROM public.stock_requests
 WHERE response IS NULL;
 ```
 
-The stock migration uses a single transaction with a five-second lock timeout.
-It refuses existing negative balances and makes no automatic corrections.
-Historical actors remain null. Allow time for the product constraint scan and
-brief table locks. No seed, reset or schema push belongs in this procedure.
+The expense category migration creates the replacement index before removing
+the previous one in a single transaction with a five-second lock timeout.
+Existing rows stay intact. Allow time for brief table locks. No seed, reset
+or schema push belongs in this procedure.
 
 ## Recovery
 
@@ -175,19 +175,18 @@ brief table locks. No seed, reset or schema push belongs in this procedure.
   gap before an explicitly approved cutover. Never overwrite the live service
   as a routine application rollback.
 
-## Local verification on 28 December 2026
+## Local verification on 29 December 2026
 
 | Check | Result |
 | --- | --- |
-| API | 143 unit tests across 12 suites and 125 PostgreSQL API tests across 5 suites passed |
-| Database upgrade | 1 populated upgrade test passed. Fresh install and the separate two-to-three migration rehearsal passed on PostgreSQL 18.7. |
-| Browser and frontend | 13 unit tests and 10 Chromium tests passed. Final test data had no negative balances, ledger differences, over-returns or incomplete requests. |
+| API | 143 unit tests and 128 PostgreSQL API tests passed |
+| Database upgrade | A populated upgrade and fresh installation passed on PostgreSQL 18.7 |
+| Browser and frontend | 13 unit tests and 11 Chromium tests passed, including English and Arabic translation and mobile navigation |
 | Build checks | Both production builds, both TypeScript checks and both ESLint runs passed |
-| Recovery tools | 13 historical importer tests and 10 backup tests passed. A separate synthetic recovery verified all 19 tables, including Prisma history. |
+| Historical importer | 13 tests passed |
 
-All counted suites finished with zero failures and zero skips. These are local
-results. Hosted CI, image deployment, live release verification and the latest
-off-site restore evidence remain separate checks.
+These are local results. Hosted CI, deployment and verification of the new
+revisions take place after the owner publishes each commit.
 
 ## Changelog
 

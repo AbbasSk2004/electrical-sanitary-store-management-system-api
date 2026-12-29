@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
 import {
   digest,
@@ -95,10 +95,20 @@ test('row reconciliation ignores ordering but detects any record changes', () =>
   );
 });
 
-function suppliedBackupFixture(t) {
+function fixtureDirectory(t, prefix) {
   const output = resolve('scripts/output');
   mkdirSync(output, { recursive: true });
-  const directory = mkdtempSync(resolve(output, 'migration-supplied-'));
+  const directory = mkdtempSync(resolve(output, prefix));
+  t.after(() => {
+    assert.equal(dirname(directory), output);
+    assert.ok(directory.startsWith(resolve(output, prefix)));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  return directory;
+}
+
+function suppliedBackupFixture(t) {
+  const directory = fixtureDirectory(t, 'migration-supplied-');
   const source = resolve(directory, 'existing.sql');
   const archive = resolve(directory, 'archive');
   mkdirSync(archive);
@@ -106,11 +116,6 @@ function suppliedBackupFixture(t) {
     "-- Native SQL fixture only\nINSERT INTO `notes` VALUES ('a;b;عربي\\n中文');\n-- Dump completed on 2026-11-05 02:00:01\n",
   );
   writeFileSync(source, bytes);
-  t.after(() => {
-    assert.ok(directory.startsWith(`${output}\\`) || directory.startsWith(`${output}/`));
-    assert.ok(directory.includes('migration-supplied-'));
-    rmSync(directory, { recursive: true, force: true });
-  });
   return { source, archive, bytes };
 }
 test('supplied native backup preserves bytes, refuses overwrite and labels independent snapshots', (t) => {
@@ -202,9 +207,8 @@ test('source-backup flag is rejected outside export or without a filename', (t) 
   }
 });
 
-function fixtureArchive() {
-  mkdirSync(resolve('scripts/output'), { recursive: true });
-  const directory = mkdtempSync(resolve('scripts/output/migration-fixture-'));
+function fixtureArchive(t) {
+  const directory = fixtureDirectory(t, 'migration-fixture-');
   const ids = Object.fromEntries(
     tables.map((table, index) => [
       table.name,
@@ -296,16 +300,16 @@ function runCli(operation, directory, env) {
     maxBuffer: 4 * 1024 * 1024,
   });
 }
-test('archive checksum mismatch fails before target connection', () => {
-  const directory = fixtureArchive();
+test('archive checksum mismatch fails before target connection', (t) => {
+  const directory = fixtureArchive(t);
   writeFileSync(resolve(directory, 'expenses.json'), 'tampered');
   const result = runCli('import', directory, { TARGET_POSTGRES_URL: '' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Archive checksum mismatch/);
   assert.doesNotMatch(result.stderr, /TARGET_POSTGRES_URL/);
 });
-test('remote import cannot run without explicit approval guard', () => {
-  const directory = fixtureArchive();
+test('remote import cannot run without explicit approval guard', (t) => {
+  const directory = fixtureArchive(t);
   const result = runCli('import', directory, {
     TARGET_POSTGRES_URL: 'postgresql://fixture:fixture@example.invalid/fixture',
     APPROVED_POSTGRES_INITIAL_IMPORT: '',
@@ -316,13 +320,13 @@ test('remote import cannot run without explicit approval guard', () => {
 test(
   'imports all tables, reconciles every column and refuses a second import',
   { skip: !process.env.MIGRATION_TEST_POSTGRES_URL },
-  () => {
+  (t) => {
     const url = new URL(process.env.MIGRATION_TEST_POSTGRES_URL);
     assert.ok(
       ['127.0.0.1', 'localhost'].includes(url.hostname) && /_test$/.test(url.pathname),
       'Integration test URL must be a disposable local _test database.',
     );
-    const directory = fixtureArchive();
+    const directory = fixtureArchive(t);
     const env = { TARGET_POSTGRES_URL: process.env.MIGRATION_TEST_POSTGRES_URL };
     const imported = runCli('import', directory, env);
     assert.equal(imported.status, 0, imported.stderr);

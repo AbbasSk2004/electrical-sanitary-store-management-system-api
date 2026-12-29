@@ -8,7 +8,7 @@ import { createHarness, Harness, Session, signIn, write } from './harness';
  * English is the default for every response. Arabic is selected per request by
  * `?lang=ar` or `Accept-Language: ar` (with `x-locale` and the `store_locale`
  * cookie as fallbacks): messages come back in Arabic and catalogue/settings text
- * resolves the `*Ar` column, falling back to the base column when it is empty.
+ * prefers the requested language and falls back to the populated translation.
  */
 describe('Bilingual responses (e2e)', () => {
   let harness: Harness;
@@ -53,6 +53,8 @@ describe('Bilingual responses (e2e)', () => {
     const englishOnly = await write(session, 'post', '/api/admin/products')
       .send({
         name: `English Only ${harness.unique}`,
+        unit: 'piece',
+        description: 'English only description',
         categoryId,
         sku: `EN-${harness.unique}`,
         costPrice: '1.0000',
@@ -67,6 +69,147 @@ describe('Bilingual responses (e2e)', () => {
     if (harness) {
       await harness.close();
     }
+  });
+
+  it('uses Arabic-only products and categories in English lists, searches and public links', async () => {
+    const name = 'أدوات ' + harness.unique;
+    const category = await write(session, 'post', '/api/admin/categories')
+      .send({ nameAr: name, descriptionAr: 'أدوات منزلية' })
+      .expect(201);
+    const group = category.body.data;
+    expect(group).toMatchObject({ name, nameEn: '', description: 'أدوات منزلية' });
+    expect(group).not.toHaveProperty('imageUrl');
+    const publicGroup = await request(harness.server())
+      .get('/api/public/categories/' + encodeURIComponent(group.slug))
+      .expect(200);
+    expect(publicGroup.body.data.name).toBe(name);
+    expect(publicGroup.body.data).not.toHaveProperty('imageUrl');
+    const categoryPath = '/api/admin/categories/' + group.id;
+    await write(session, 'patch', categoryPath).send({ descriptionAr: '  ' }).expect(400);
+    await write(session, 'patch', categoryPath)
+      .send({ imageUrl: 'https://example.com/group.png' })
+      .expect(400);
+    await write(session, 'patch', categoryPath).send({ sortOrder: 3 }).expect(200);
+
+    const nameAr = 'مصباح ' + harness.unique;
+    const created = await write(session, 'post', '/api/admin/products')
+      .send({
+        categoryId: group.id,
+        name: '   ',
+        nameAr,
+        unitAr: 'قطعة',
+        descriptionAr: 'مصباح نحاسي',
+        costPrice: '1.50',
+        sellingPrice: '4.00',
+      })
+      .expect(201);
+    const { id, slug } = created.body.data;
+    expect(slug).toContain('مصباح');
+    expect(created.body.data).toMatchObject({
+      name: nameAr,
+      nameEn: '',
+      nameAr,
+      unit: 'قطعة',
+      unitEn: '',
+      descriptionEn: null,
+    });
+    const path = '/api/admin/products/' + id;
+    for (const update of [{ nameAr: '' }, { unitAr: null }, { descriptionAr: '  ' }]) {
+      await write(session, 'patch', path).send(update).expect(400);
+    }
+    for (const list of [
+      '/api/admin/inventory',
+      '/api/admin/products/options',
+      '/api/public/products',
+    ]) {
+      const response = await session.agent.get(list).query({ search: nameAr }).expect(200);
+      const items = response.body.data.items ?? response.body.data;
+      expect(items).toContainEqual(expect.objectContaining({ id, name: nameAr, unit: 'قطعة' }));
+    }
+    const imageUrl = 'https://example.com/product.png';
+    await write(session, 'post', path + '/images')
+      .send({ imageUrl })
+      .expect(201);
+    const product = await request(harness.server())
+      .get('/api/public/products/' + encodeURIComponent(slug))
+      .expect(200);
+    expect(product.body.data).toMatchObject({
+      name: nameAr,
+      description: 'مصباح نحاسي',
+      category: { name },
+      primaryImageUrl: imageUrl,
+    });
+    const updated = await write(session, 'patch', path)
+      .send({ unit: 'piece', unitAr: '' })
+      .set('Accept-Language', 'ar')
+      .expect(200);
+    expect(updated.body.data).toMatchObject({ unit: 'piece', unitAr: null, slug });
+  });
+
+  it('rejects blank pairs on creation and when clearing the last saved language', async () => {
+    for (const endpoint of ['categories', 'suppliers', 'expenses/categories']) {
+      await write(session, 'post', '/api/admin/' + endpoint)
+        .send({ name: '', nameAr: '   ' })
+        .expect(400);
+    }
+    const blank = await write(session, 'post', '/api/admin/products')
+      .send({ nameAr: 'مصباح', categoryId, sellingPrice: '1.00', costPrice: '0.10', unitAr: ' ' })
+      .expect(400);
+    expect(blank.body.errors).toHaveProperty('unit');
+    expect(blank.body.errors).toHaveProperty('description');
+    const settings = await write(session, 'patch', '/api/admin/settings')
+      .send({
+        tagline: '',
+        taglineAr: ' ',
+        address: ' ',
+        addressAr: '',
+        openingHours: '',
+        openingHoursAr: '',
+      })
+      .expect(400);
+    for (const field of ['tagline', 'address', 'openingHours'])
+      expect(settings.body.errors).toHaveProperty(field);
+    const supplier = await write(session, 'post', '/api/admin/suppliers')
+      .send({ nameAr: 'مورد محلي' })
+      .expect(201);
+    expect(supplier.body.data).toMatchObject({ name: 'مورد محلي', nameEn: '' });
+    const path = '/api/admin/suppliers/' + supplier.body.data.id;
+    await write(session, 'patch', path).send({ nameAr: '' }).expect(400);
+    const changed = await write(session, 'patch', path)
+      .send({ name: 'Local supplier', nameAr: '' })
+      .set('Accept-Language', 'ar')
+      .expect(200);
+    expect(changed.body.data.name).toBe('Local supplier');
+  });
+
+  it('keeps Arabic-only expense categories distinct and readable in English reports', async () => {
+    const path = '/api/admin/expenses/categories';
+    const nameAr = 'توصيل ' + harness.unique;
+    const group = await write(session, 'post', path).send({ nameAr }).expect(201);
+    const expenseCategoryId = group.body.data.id;
+    await write(session, 'post', path)
+      .send({ nameAr: 'إيجار ' + harness.unique })
+      .expect(201);
+    await write(session, 'post', path).send({ nameAr }).expect(409);
+    await write(session, 'patch', path + '/' + expenseCategoryId)
+      .send({ nameAr: '' })
+      .expect(400);
+    const expense = await write(session, 'post', '/api/admin/expenses')
+      .send({
+        expenseCategoryId,
+        descriptionAr: 'توصيل محلي',
+        amount: '5.00',
+        expenseDate: new Date().toISOString(),
+      })
+      .expect(201);
+    expect(expense.body.data).toMatchObject({ description: 'توصيل محلي', descriptionEn: '' });
+    await write(session, 'patch', '/api/admin/expenses/' + expense.body.data.id)
+      .send({ descriptionAr: ' ' })
+      .expect(400);
+    const report = await session.agent.get('/api/admin/reports/expenses').expect(200);
+    expect(report.body.data.byCategory).toContainEqual(
+      expect.objectContaining({ categoryId: expenseCategoryId, categoryName: nameAr }),
+    );
   });
 
   describe('the default locale is English', () => {
@@ -211,7 +354,7 @@ describe('Bilingual responses (e2e)', () => {
       expect(response.body.data).toHaveProperty('addressAr');
     });
 
-    it('saves the *Ar fields and serves them only in Arabic mode', async () => {
+    it('keeps Arabic-only settings visible in English, with empty English inputs', async () => {
       const keys = [
         'store.name',
         'store.name_ar',
@@ -236,6 +379,7 @@ describe('Bilingual responses (e2e)', () => {
           })
           .expect(200);
         expect(updated.body.data.taglineAr).toBe(arTagline);
+        expect(updated.body.data.tagline).toBe('');
 
         // Also set the Arabic store name through its own field.
         await write(session, 'patch', '/api/admin/settings')
@@ -243,8 +387,15 @@ describe('Bilingual responses (e2e)', () => {
           .expect(200);
 
         const english = await request(harness.server()).get('/api/public/settings').expect(200);
-        expect(english.body.data.storeName).toBe('Electrical & Sanitary Supplies Store');
-        expect(english.body.data.tagline).toBe('Electrical & sanitary supplies for every project');
+        expect(english.body.data.storeName).toBe(arName);
+        expect(english.body.data.tagline).toBe(arTagline);
+        const editor = await session.agent.get('/api/admin/settings').expect(200);
+        expect(editor.body.data).toMatchObject({
+          storeName: '',
+          storeNameAr: arName,
+          tagline: '',
+          taglineAr: arTagline,
+        });
 
         const arabic = await request(harness.server())
           .get('/api/public/settings?lang=ar')

@@ -169,7 +169,9 @@ The service reads the cost from the locked product and calculates line totals. S
 
 The [locale middleware](src/common/i18n/locale.middleware.ts) resolves a supported `lang` query value, weighted `Accept-Language`, `X-Locale`, and the `store_locale` cookie in that order. English is the default. Responses include `Content-Language`, and validation messages use the request locale.
 
-Public views use the base value when an Arabic field is blank. Editors receive the underlying values separately. Settings use a public allow-list and store translations for name, tagline, description, address, and opening hours as key/value entries.
+Each bilingual field accepts Arabic, English, or both. Display values prefer the request language and fall back to the other translation. Editors receive the original values separately. Products require a name, unit and description. Categories require a name and description. Suppliers and expense categories require a name. Expenses require a description. Store settings pair the name, tagline, description, address and opening hours.
+
+On a partial update, omitted values are preserved. Empty text clears one translation only if the other remains populated. Category responses and writes omit pictures. Product photo endpoints remain available.
 
 ## Architecture
 
@@ -231,7 +233,7 @@ Use [.env.example](.env.example) as a list of variable names. Supply private val
 | Database TLS | `DATABASE_SSL_CA_FILE`, `DATABASE_SSL_CA_PEM` | Use one trusted CA source with full hostname verification for remote connections. The Prisma CLI uses a CA file. |
 | Image uploads | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Optional image storage integration. Configure all three together. |
 | Catalogue refresh | `REVALIDATE_URL`, `REVALIDATE_SECRET` | Server-side cache invalidation endpoint and shared secret |
-| Local seed | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PUBLIC_URL` | Synthetic administrator credentials and optional frontend origin for local photos |
+| Local seed | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Credentials for the local development administrator |
 | Tests | `TEST_DATABASE_URL`, `TEST_POSTGRES_VERSION_NUM` | Isolated loopback database and expected PostgreSQL version number |
 
 ### Migrations
@@ -241,12 +243,13 @@ Verify that `DATABASE_URL` points to the intended empty local database. Run `npm
 1. [PostgreSQL baseline](prisma/migrations/20261117000000_postgresql_baseline/migration.sql) creates the tables, keys, indexes, and ICU collation.
 2. [Bilingual catalogue](prisma/migrations/20261227000000_add_bilingual_catalog_fields/migration.sql) adds eight optional translations and copies the original text. Products support `nameAr`, `descriptionAr`, and `unitAr`. Categories support `nameAr` and `descriptionAr`. Suppliers and expense categories support `nameAr`. Expenses support `descriptionAr`.
 3. [Inventory safeguards](prisma/migrations/20261228000000_protect_stock_writes/migration.sql) adds the stock constraint, movement actor, and request table.
+4. The [expense category index](prisma/migrations/20261229000000_expense_category_display_name/migration.sql) enforces uniqueness on the English name or, when empty, the Arabic name. The API checks for this index before listening. Follow the [release checklist](docs/STORE-RELEASE.md) before publishing to `main`.
 
 Prisma development migrations use `npm run db:migrate`. The active files are in `prisma/migrations`. SQL under `prisma/mysql-history` belongs to the historical importer.
 
 ### Sample data and startup
 
-Run `npm run db:seed` only on a fresh, disposable local database with the migrations applied. The [seed](prisma/seed.ts) creates an administrator, 18 bilingual products, 6 categories, 3 suppliers, and 7 expense categories. It uses the application services to create sample purchases, sales, returns, expenses, and opening movements. Keep test, development, and demonstration databases separate.
+Run `npm run db:seed` only on a fresh, disposable local database with the migrations applied. The [seed](prisma/seed.ts) creates an administrator, 18 bilingual products, 6 categories, 3 suppliers, and 7 expense categories. It uses the application services to create sample purchases, sales, returns, expenses, and opening movements. Use a separate database for automated tests.
 
 Use `npm run start:dev` during development. To run the compiled API, use `npm run build` followed by `npm run start:prod`. Check `/api/ready` for database readiness and `/api/health` for application health.
 

@@ -3,11 +3,11 @@
 ## Current release gate
 
 The API runs on Render, the storefront runs on Vercel and the verified database
-is Aiven PostgreSQL 18.7 in Amsterdam. The approved stock migration passed
-production verification at 22:02 UTC on 28 December 2026. All 67 product
-name pairs remained intact. [Review the release record](STORE-RELEASE.md)
-and publish the backend first. Verify the serving commit, readiness and
-inventory reconciliation before publishing the frontend.
+is Aiven PostgreSQL 18.7 in Amsterdam. [All four migrations](STORE-RELEASE.md)
+passed production verification at 09:30 UTC on 29 December 2026. The bilingual
+editor release needs no further database changes. Publish backend `main` first
+and verify the serving commit, readiness and inventory reconciliation before
+publishing the frontend.
 
 ## November 2026 hosting migration record
 
@@ -23,8 +23,8 @@ Render service `srv-dbusm28jo6nc73b1opeg` at `https://skaiki-store-backend.onren
 
 ## Production evidence
 
-These results describe the November cutover. Use the [current release record](STORE-RELEASE.md)
-for the unpublished inventory build.
+These results describe the November cutover. The [current release record](STORE-RELEASE.md)
+covers the bilingual editor and inventory checks.
 
 | Verification | Observed result |
 | --- | --- |
@@ -104,13 +104,11 @@ Connectivity alone cannot satisfy that check. The recurring probe below stays ch
    migrations, workflow changes and existing local work. Exclude credentials,
    backups, recordings and local test output. Confirm the intended deployment
    branches, automatic triggers, free allowances and rollback commits.
-2. Run [the full local checks](../README.md#tests). Review code through a branch
-   confirmed to have no production deployment or production database access.
-   Check for automatic preview deployments before publishing a branch.
+2. Run [the full local checks](../README.md#tests) against isolated databases.
 3. **Before changing backend `main`**, complete the
-   [database checks](STORE-RELEASE.md#owner-release-sequence). All three
-   migrations in this release are already applied on Aiven. Investigate
-   drift before publishing. Obtain separate approval for future changes.
+   [database checks](STORE-RELEASE.md#owner-release-sequence). The four
+   migrations in this release are already applied. Future production
+   migrations require separate approval.
 4. The owner can then publish the exact reviewed backend revision. Backend CI
    must pass for that SHA. It uses disposable PostgreSQL 18.7, generates Prisma,
    checks types and lint, runs unit tests, rehearses a populated upgrade, migrates

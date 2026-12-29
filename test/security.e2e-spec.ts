@@ -286,7 +286,7 @@ describe('Security boundary (e2e)', () => {
       const response = await session.agent
         .post('/api/admin/categories')
         .set('Origin', TEST_ORIGIN)
-        .send({ name: `No CSRF ${harness.unique}` });
+        .send({ name: `No CSRF ${harness.unique}`, description: 'Category description' });
 
       expect(response.status).toBe(403);
       expect(response.body.message).toMatch(/CSRF/i);
@@ -299,7 +299,7 @@ describe('Security boundary (e2e)', () => {
         .post('/api/admin/categories')
         .set('Origin', TEST_ORIGIN)
         .set('X-CSRF-Token', 'not-the-real-token')
-        .send({ name: `Bad CSRF ${harness.unique}` });
+        .send({ name: `Bad CSRF ${harness.unique}`, description: 'Category description' });
 
       expect(response.status).toBe(403);
     });
@@ -311,7 +311,7 @@ describe('Security boundary (e2e)', () => {
         .post('/api/admin/categories')
         .set('Origin', 'http://evil.example.com')
         .set('X-CSRF-Token', session.csrfToken)
-        .send({ name: `Wrong origin ${harness.unique}` });
+        .send({ name: `Wrong origin ${harness.unique}`, description: 'Category description' });
 
       expect(response.status).toBe(403);
     });
@@ -321,6 +321,7 @@ describe('Security boundary (e2e)', () => {
 
       const response = await write(session, 'post', '/api/admin/categories').send({
         name: `Legitimate ${harness.unique}`,
+        description: 'Category description',
       });
 
       expect(response.status).toBe(201);
@@ -370,6 +371,7 @@ describe('Security boundary (e2e)', () => {
 
       const response = await write(session, 'post', '/api/admin/categories').send({
         name: `Mass assignment ${harness.unique}`,
+        description: 'Category description',
         isAdmin: true,
         costPrice: '0.01',
       });
@@ -382,7 +384,10 @@ describe('Security boundary (e2e)', () => {
       const session = await signIn(harness);
 
       for (const name of ['', '   ']) {
-        const response = await write(session, 'post', '/api/admin/categories').send({ name });
+        const response = await write(session, 'post', '/api/admin/categories').send({
+          name,
+          description: 'Category description',
+        });
         expect(response.status).toBe(400);
       }
     });

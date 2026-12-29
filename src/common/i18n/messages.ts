@@ -247,6 +247,11 @@ export const MESSAGES = {
 
   // ── Validation: generic field rules ────────────────────────────────────────
   'validation.nameRequired': { en: 'Name is required', ar: 'الاسم مطلوب' },
+  'validation.translationRequired': {
+    en: 'Enter a value in English, Arabic, or both.',
+    ar: 'أدخل قيمة بالعربية أو بالإنجليزية أو باللغتين.',
+  },
+  'validation.translationText': { en: 'Enter text.', ar: 'أدخل نصاً.' },
   'validation.nameMustBeString': { en: 'Name must be text', ar: 'الاسم يجب أن يكون نصاً' },
   'validation.nameTooShort': {
     en: 'Name is too short (minimum 2 characters)',

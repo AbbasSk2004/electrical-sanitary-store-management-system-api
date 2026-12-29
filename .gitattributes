@@ -1,0 +1,2 @@
+# Prisma records the exact bytes of applied SQL. Preserve them on every platform.
+prisma/migrations/**/migration.sql -text whitespace=cr-at-eol

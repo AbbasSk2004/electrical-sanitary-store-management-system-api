@@ -7,7 +7,12 @@ import {
 import { Prisma, StockMovementType } from '@prisma/client';
 
 import { STOCK_REFERENCE_TYPES } from '../common/constants/stock.constants';
-import { localizedDescription, localizedName, localizedUnit } from '../common/i18n/localize';
+import {
+  localizedDescription,
+  localizedFor,
+  localizedName,
+  localizedUnit,
+} from '../common/i18n/localize';
 import { msg } from '../common/i18n/message.helper';
 import {
   buildPaginatedResult,
@@ -16,6 +21,7 @@ import {
 } from '../common/dto/pagination.dto';
 import { generateUniqueSlug } from '../common/utils/slug.util';
 import { deriveStockStatus } from '../common/utils/stock-status.util';
+import { validateTranslationPatch } from '../common/validators/translation.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { StockLedgerService } from '../inventory/stock-ledger.service';
 import { ImageStorageService } from '../uploads/image-storage.service';
@@ -132,14 +138,14 @@ export class ProductsService {
 
     const productId = await this.prisma.$transaction(async (tx) => {
       const slug = await generateUniqueSlug(
-        dto.name,
+        localizedFor('en', dto.name, dto.nameAr),
         async (candidate) => (await tx.product.count({ where: { slug: candidate } })) > 0,
         'product',
       );
 
       const product = await tx.product.create({
         data: {
-          name: dto.name,
+          name: dto.name || '',
           nameAr: dto.nameAr || null,
           slug,
           // `dto.sku` is already `undefined` for a blank value (see the DTO), so this
@@ -148,9 +154,9 @@ export class ProductsService {
           sku: dto.sku && dto.sku.length > 0 ? dto.sku : null,
           categoryId: dto.categoryId,
           brand: dto.brand ?? null,
-          description: dto.description ?? null,
+          description: dto.description || null,
           descriptionAr: dto.descriptionAr || null,
-          unit: dto.unit && dto.unit.length > 0 ? dto.unit : 'piece',
+          unit: dto.unit || '',
           unitAr: dto.unitAr || null,
           costPrice: dto.costPrice,
           sellingPrice: dto.sellingPrice,
@@ -297,12 +303,21 @@ export class ProductsService {
         await this.assertSkuIsFree(dto.sku, id, tx);
       }
 
-      // The slug follows the name only when the name actually changed, so a public
-      // URL never moves for an unrelated edit.
+      validateTranslationPatch(['name', 'unit'], dto, existing);
+      if (dto.description !== undefined || dto.descriptionAr !== undefined) {
+        const description = await tx.product.findUniqueOrThrow({
+          where: { id },
+          select: { description: true, descriptionAr: true },
+        });
+        validateTranslationPatch(['description'], dto, description);
+      }
+
+      // Public links are based on the same name in either interface language.
+      const name = localizedFor('en', dto.name ?? existing.name, dto.nameAr ?? existing.nameAr);
       const slug =
-        dto.name !== undefined && dto.name !== existing.name
+        name !== localizedFor('en', existing.name, existing.nameAr)
           ? await generateUniqueSlug(
-              dto.name,
+              name,
               async (candidate) =>
                 (await tx.product.count({ where: { slug: candidate, id: { not: id } } })) > 0,
               'product',
@@ -320,7 +335,7 @@ export class ProductsService {
           ...(dto.brand === undefined ? {} : { brand: dto.brand || null }),
           ...(dto.description === undefined ? {} : { description: dto.description || null }),
           ...(dto.descriptionAr === undefined ? {} : { descriptionAr: dto.descriptionAr || null }),
-          ...(dto.unit === undefined ? {} : { unit: dto.unit || 'piece' }),
+          ...(dto.unit === undefined ? {} : { unit: dto.unit }),
           ...(dto.unitAr === undefined ? {} : { unitAr: dto.unitAr || null }),
           // Never touches `stockQuantity` — see the class comment.
           ...(dto.costPrice === undefined ? {} : { costPrice: dto.costPrice }),

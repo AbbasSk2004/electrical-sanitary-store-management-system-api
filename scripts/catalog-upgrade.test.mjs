@@ -88,6 +88,8 @@ test('PostgreSQL baseline with existing records upgrades without losing data', a
     );
     await db.query("DELETE FROM products WHERE id='bad'");
     await db.query(safeguard);
+    await assert.rejects(prisma.onModuleInit(), /Check migration status/);
+    await db.query(await sql('20261229000000_expense_category_display_name'));
     await prisma.onModuleInit();
     for (const [table, previous] of original) {
       const rows = (
@@ -144,6 +146,19 @@ test('PostgreSQL baseline with existing records upgrades without losing data', a
       /products_stock_nonnegative/,
     );
     assert.equal(await prisma.stockRequest.count(), 0);
+    await db.query(`
+      INSERT INTO expense_categories (id, name, name_ar, updated_at) VALUES
+        ('ar1', '', 'الشحن', now()), ('ar2', '', 'الصيانة', now());
+    `);
+    for (const [name, arabic] of [['', 'الشحن'], ['RENT', null]]) {
+      await assert.rejects(
+        db.query(
+          "INSERT INTO expense_categories (id, name, name_ar, updated_at) VALUES ('duplicate', $1, $2, now())",
+          [name, arabic],
+        ),
+        { code: '23505', constraint: 'expense_categories_display_name_key' },
+      );
+    }
   } finally {
     await prisma.$disconnect();
     await db.end();

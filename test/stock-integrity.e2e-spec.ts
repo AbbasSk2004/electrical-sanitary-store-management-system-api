@@ -34,8 +34,12 @@ describe('PostgreSQL stock integrity and reporting', () => {
   beforeAll(async () => {
     harness = await createHarness();
     session = await signIn(harness);
-    categoryId = (await post('categories', { name: 'Stock ' + harness.unique }).expect(201)).body
-      .data.id;
+    categoryId = (
+      await post('categories', {
+        name: 'Stock ' + harness.unique,
+        description: 'Stock items',
+      }).expect(201)
+    ).body.data.id;
     supplierId = (await post('suppliers', { name: 'Vendor ' + harness.unique }).expect(201)).body
       .data.id;
   });
@@ -44,6 +48,8 @@ describe('PostgreSQL stock integrity and reporting', () => {
       await post('products', {
         name: 'Ledger ' + harness.unique + ' ' + ++counter,
         categoryId,
+        unit: 'piece',
+        description: 'Ledger item',
         costPrice: '4.00',
         sellingPrice: '7.50',
         openingStockQuantity: 10,

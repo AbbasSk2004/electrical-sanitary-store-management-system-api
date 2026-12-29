@@ -12,22 +12,18 @@ import {
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { MoneyField } from '../../common/validators/money.decorator';
 import { v } from '../../common/i18n/message.helper';
+import { TranslationField } from '../../common/validators/translation.decorator';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 export class CreateExpenseCategoryDto {
-  @Transform(trim)
-  @IsString({ message: v('validation.nameMustBeString') })
+  @TranslationField(100, 'validation.nameTooLong100', 'nameAr')
   @MinLength(2, { message: v('validation.nameTooShort') })
-  @MaxLength(100, { message: v('validation.nameTooLong100') })
-  name!: string;
+  name?: string;
 
-  /** Arabic translation of the name (optional; falls back to `name`). */
-  @IsOptional()
-  @Transform(trim)
-  @IsString({ message: v('validation.nameMustBeString') })
-  @MaxLength(100, { message: v('validation.nameTooLong100') })
+  @TranslationField(100, 'validation.nameTooLong100')
+  @MinLength(2, { message: v('validation.nameTooShort') })
   nameAr?: string;
 
   @IsOptional()
@@ -36,18 +32,12 @@ export class CreateExpenseCategoryDto {
 }
 
 export class UpdateExpenseCategoryDto {
-  @IsOptional()
-  @Transform(trim)
-  @IsString({ message: v('validation.nameMustBeString') })
+  @TranslationField(100, 'validation.nameTooLong100')
   @MinLength(2, { message: v('validation.nameTooShort') })
-  @MaxLength(100, { message: v('validation.nameTooLong100') })
   name?: string;
 
-  /** Arabic translation of the name; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString({ message: v('validation.nameMustBeString') })
-  @MaxLength(100, { message: v('validation.nameTooLong100') })
+  @TranslationField(100, 'validation.nameTooLong100')
+  @MinLength(2, { message: v('validation.nameTooShort') })
   nameAr?: string;
 
   @IsOptional()
@@ -62,17 +52,12 @@ export class CreateExpenseDto {
   @MoneyField()
   amount!: string;
 
-  @Transform(trim)
-  @IsString({ message: v('validation.descriptionMustBeString') })
+  @TranslationField(300, 'validation.descriptionTooLong300', 'descriptionAr')
   @MinLength(2, { message: v('validation.descriptionTooShort') })
-  @MaxLength(300, { message: v('validation.descriptionTooLong300') })
-  description!: string;
+  description?: string;
 
-  /** Arabic translation of the description (optional). */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(300, { message: v('validation.descriptionTooLong300') })
+  @TranslationField(300, 'validation.descriptionTooLong300')
+  @MinLength(2, { message: v('validation.descriptionTooShort') })
   descriptionAr?: string;
 
   @IsISO8601({ strict: true }, { message: v('validation.expenseDateIso') })
@@ -88,18 +73,12 @@ export class UpdateExpenseDto {
   @MoneyField()
   amount?: string;
 
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MinLength(2)
-  @MaxLength(300)
+  @TranslationField(300, 'validation.descriptionTooLong300')
+  @MinLength(2, { message: v('validation.descriptionTooShort') })
   description?: string;
 
-  /** Arabic translation of the description; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(300)
+  @TranslationField(300, 'validation.descriptionTooLong300')
+  @MinLength(2, { message: v('validation.descriptionTooShort') })
   descriptionAr?: string;
 
   @IsOptional()

@@ -3,6 +3,7 @@ import { IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateIf } from
 
 import { IsCloudinaryPublicId, IsImageUrl } from '../../common/validators/image.decorator';
 import { v } from '../../common/i18n/message.helper';
+import { TranslationField } from '../../common/validators/translation.decorator';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -18,43 +19,22 @@ const trim = ({ value }: { value: unknown }): unknown =>
  * that only accepts well-formed values would make clearing impossible.
  */
 export class UpdateSettingsDto {
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(120, { message: v('validation.storeNameTooLong') })
+  @TranslationField(120, 'validation.storeNameTooLong')
   storeName?: string;
 
-  /** Arabic translation of `storeName`; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(120, { message: v('validation.storeNameTooLong') })
+  @TranslationField(120, 'validation.storeNameTooLong')
   storeNameAr?: string;
 
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(160, { message: v('validation.taglineTooLong') })
+  @TranslationField(160, 'validation.taglineTooLong')
   tagline?: string;
 
-  /** Arabic translation of `tagline`; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(160, { message: v('validation.taglineTooLong') })
+  @TranslationField(160, 'validation.taglineTooLong')
   taglineAr?: string;
 
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(2000, { message: v('validation.descriptionTooLong2000') })
+  @TranslationField(2000, 'validation.descriptionTooLong2000')
   description?: string;
 
-  /** Arabic translation of `description`; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(2000, { message: v('validation.descriptionTooLong2000') })
+  @TranslationField(2000, 'validation.descriptionTooLong2000')
   descriptionAr?: string;
 
   @IsOptional()
@@ -103,30 +83,16 @@ export class UpdateSettingsDto {
   @MaxLength(160, { message: v('validation.emailTooLong') })
   email?: string;
 
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(300, { message: v('validation.addressTooLong') })
+  @TranslationField(300, 'validation.addressTooLong')
   address?: string;
 
-  /** Arabic translation of `address`; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(300, { message: v('validation.addressTooLong') })
+  @TranslationField(300, 'validation.addressTooLong')
   addressAr?: string;
 
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(200, { message: v('validation.openingHoursTooLong') })
+  @TranslationField(200, 'validation.openingHoursTooLong')
   openingHours?: string;
 
-  /** Arabic translation of `openingHours`; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(200, { message: v('validation.openingHoursTooLong') })
+  @TranslationField(200, 'validation.openingHoursTooLong')
   openingHoursAr?: string;
 
   @IsOptional()

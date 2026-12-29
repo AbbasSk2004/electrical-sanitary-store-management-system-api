@@ -3,7 +3,6 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
-  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
@@ -16,6 +15,7 @@ import { IsCloudinaryPublicId, IsImageUrl } from '../../common/validators/image.
 import { MoneyField } from '../../common/validators/money.decorator';
 import { CountedQuantityField } from '../../common/validators/quantity.decorator';
 import { v } from '../../common/i18n/message.helper';
+import { TranslationField } from '../../common/validators/translation.decorator';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -24,20 +24,10 @@ const toInt = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
 
 export class CreateProductDto {
-  @Transform(trim)
-  @IsString({ message: v('validation.nameMustBeString') })
-  // `@IsNotEmpty` matters as much as `@MaxLength`: a string of spaces is trimmed to
-  // nothing by the `Transform` above, and without this a blank product name would
-  // be saved happily — and then shown to customers on the storefront.
-  @IsNotEmpty({ message: v('validation.nameRequired') })
-  @MaxLength(200, { message: v('validation.nameTooLong200') })
-  name!: string;
+  @TranslationField(200, 'validation.nameTooLong200', 'nameAr')
+  name?: string;
 
-  /** Arabic translation of the product name (optional; falls back to `name`). */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(200, { message: v('validation.nameTooLong200') })
+  @TranslationField(200, 'validation.nameTooLong200')
   nameAr?: string;
 
   @IsUUID('4', { message: v('validation.categoryInvalid') })
@@ -63,31 +53,16 @@ export class CreateProductDto {
   @MaxLength(100, { message: v('validation.brandTooLong') })
   brand?: string;
 
-  @IsOptional()
-  @Transform(trimOrUndefined)
-  @IsString()
-  @MaxLength(4000, { message: v('validation.descriptionTooLong4000') })
+  @TranslationField(4000, 'validation.descriptionTooLong4000', 'descriptionAr')
   description?: string;
 
-  /** Arabic translation of the description (optional; falls back to `description`). */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(4000, { message: v('validation.descriptionTooLong4000') })
+  @TranslationField(4000, 'validation.descriptionTooLong4000')
   descriptionAr?: string;
 
-  /** Unit of sale shown to customers: piece, metre, box, roll… */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(20, { message: v('validation.unitTooLong') })
+  @TranslationField(20, 'validation.unitTooLong', 'unitAr')
   unit?: string;
 
-  /** Arabic translation of the unit (optional; falls back to `unit`). */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(20, { message: v('validation.unitTooLong') })
+  @TranslationField(20, 'validation.unitTooLong')
   unitAr?: string;
 
   /** The cost basis. Used for inventory valuation and for COGS of future sales. */
@@ -121,18 +96,10 @@ export class CreateProductDto {
 }
 
 export class UpdateProductDto {
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @IsNotEmpty({ message: v('validation.nameRequired') })
-  @MaxLength(200)
+  @TranslationField(200, 'validation.nameTooLong200')
   name?: string;
 
-  /** Arabic translation of the product name; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(200)
+  @TranslationField(200, 'validation.nameTooLong200')
   nameAr?: string;
 
   @IsOptional()
@@ -151,30 +118,16 @@ export class UpdateProductDto {
   @MaxLength(100)
   brand?: string;
 
-  @IsOptional()
-  @Transform(trimOrUndefined)
-  @IsString()
-  @MaxLength(4000)
+  @TranslationField(4000, 'validation.descriptionTooLong4000')
   description?: string;
 
-  /** Arabic translation of the description; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(4000)
+  @TranslationField(4000, 'validation.descriptionTooLong4000')
   descriptionAr?: string;
 
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(20)
+  @TranslationField(20, 'validation.unitTooLong')
   unit?: string;
 
-  /** Arabic translation of the unit; an empty string clears it. */
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(20)
+  @TranslationField(20, 'validation.unitTooLong')
   unitAr?: string;
 
   /**

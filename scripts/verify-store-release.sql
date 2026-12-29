@@ -74,6 +74,22 @@ SELECT count(*) AS over_returned_purchase_lines
 FROM credited c LEFT JOIN received p USING (purchase_id, product_id)
 WHERE c.units > coalesce(p.units, 0);
 
+-- Require zero duplicate names before replacing the English-only index.
+SELECT count(*) AS duplicate_expense_category_names
+FROM (
+  SELECT coalesce(nullif(name, ''), name_ar) AS display_name
+  FROM public.expense_categories
+  GROUP BY 1
+  HAVING count(*) > 1
+) AS duplicates;
+
+SELECT indexrelid::regclass AS index_name, indisunique, indisvalid,
+       pg_get_indexdef(indexrelid) AS definition
+FROM pg_index
+WHERE indrelid = 'public.expense_categories'::regclass
+  AND indexrelid IN (to_regclass('public.expense_categories_name_key'),
+                     to_regclass('public.expense_categories_display_name_key'));
+
 -- Both final result sets are empty before the stock migration.
 -- Afterwards expect six columns and two validated constraints.
 SELECT table_name, column_name, data_type, character_maximum_length,

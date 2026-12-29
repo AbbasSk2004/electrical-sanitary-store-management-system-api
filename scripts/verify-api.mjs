@@ -353,7 +353,7 @@ async function main() {
   await check('a write with the correct CSRF token and Origin succeeds', async () => {
     const { status, json } = await request('/admin/categories', {
       method: 'POST',
-      body: { name: 'Verification Category' },
+      body: { name: 'Verification Category', description: 'Verification items' },
       jar,
       origin: ALLOWED_ORIGIN,
       csrf: jar.get('admin_csrf'),
@@ -396,7 +396,7 @@ async function main() {
       const { status } = await request('/admin/products', {
         method: 'POST',
         // `openingStockQuantity: -1` also probes quantity validation.
-        body: { name: 'Money probe', categoryId, openingStockQuantity: -1, ...bad },
+        body: { name: 'Money probe', unit: 'piece', description: 'Money check', categoryId, openingStockQuantity: -1, ...bad },
         jar,
         origin: ALLOWED_ORIGIN,
         csrf: jar.get('admin_csrf'),
@@ -413,6 +413,8 @@ async function main() {
       method: 'POST',
       body: {
         name: 'Mass assignment probe',
+        description: 'Product fields',
+        unit: 'piece',
         categoryId,
         sellingPrice: '10.00',
         costPrice: '5.0000',
@@ -440,6 +442,7 @@ async function main() {
       method: 'POST',
       body: {
         name: `Verification Product ${stamp}`,
+        description: 'Verification item',
         categoryId,
         sku: `VERIFY-${stamp}`,
         unit: 'piece',

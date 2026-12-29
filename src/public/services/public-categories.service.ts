@@ -29,7 +29,6 @@ export class PublicCategoriesService {
         slug: true,
         description: true,
         descriptionAr: true,
-        imageUrl: true,
         _count: {
           select: {
             products: { where: { isActive: true } },
@@ -44,7 +43,6 @@ export class PublicCategoriesService {
       name: localizedName(category),
       slug: category.slug,
       description: localizedDescription(category),
-      imageUrl: category.imageUrl,
       productCount: category._count.products,
     }));
   }
@@ -59,7 +57,6 @@ export class PublicCategoriesService {
         slug: true,
         description: true,
         descriptionAr: true,
-        imageUrl: true,
         _count: { select: { products: { where: { isActive: true } } } },
       },
     });
@@ -73,7 +70,6 @@ export class PublicCategoriesService {
       name: localizedName(category),
       slug: category.slug,
       description: localizedDescription(category),
-      imageUrl: category.imageUrl,
       productCount: category._count.products,
     };
   }

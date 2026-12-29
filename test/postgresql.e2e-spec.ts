@@ -29,13 +29,15 @@ describe('PostgreSQL compatibility (e2e)', () => {
     harness = await createHarness();
     session = await signIn(harness);
     const category = await write(session, 'post', '/api/admin/categories')
-      .send({ name: `PostgreSQL ${harness.unique}` })
+      .send({ name: `PostgreSQL ${harness.unique}`, description: 'PostgreSQL fixture' })
       .expect(201);
     categoryId = category.body.data.id;
     const product = await write(session, 'post', '/api/admin/products')
       .send({
         name: `Café ${harness.unique}`,
         categoryId,
+        unit: 'piece',
+        description: 'Coffee',
         sku: `PG-${harness.unique}`,
         costPrice: '0.1234',
         sellingPrice: '0.29',
@@ -88,6 +90,8 @@ describe('PostgreSQL compatibility (e2e)', () => {
       .send({
         name: `Duplicate SKU ${harness.unique}`,
         categoryId,
+        unit: 'piece',
+        description: 'Coffee',
         sku: `pg-${harness.unique.toUpperCase()}`,
         costPrice: '1.0000',
         sellingPrice: '2.00',

@@ -1,6 +1,3 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -34,7 +31,7 @@ import { SuppliersService } from '../src/suppliers/suppliers.service';
  * business layer. If it completes, purchases, sales, stock movements and costing
  * all work end to end.
  *
- * ## Bilingual demo data
+ * ## Bilingual development data
  *
  * The catalogue is English-primary and bilingual: `name` / `description` / `unit`
  * carry the English display text, and the `*Ar` columns carry the Arabic
@@ -144,12 +141,6 @@ interface SeedProduct {
   descriptionAr: string;
   /** English category name — the key into the categories created above. */
   category: string;
-  /**
-   * File name (without `.jpg`) of the demo photo under the storefront's
-   * `public/demo/products/` directory. Referenced as an absolute URL; the image
-   * file itself is served by the frontend, never by this API.
-   */
-  imageSlug: string;
 }
 
 interface SeedSale {
@@ -178,7 +169,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     descriptionAr:
       'قاطع آلي أحادي القطب، 16 أمبير، قدرة قطع 6 كيلو أمبير. لدارات الإنارة والمقابس المنزلية.',
     category: 'Circuit Breakers',
-    imageSlug: 'breaker-16a',
   },
   {
     sku: 'SCH-32A-2P',
@@ -195,7 +185,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
       'Double-pole miniature circuit breaker, 32A. For water heaters and air-conditioning units.',
     descriptionAr: 'قاطع آلي ثنائي القطب، 32 أمبير. لسخانات المياه ووحدات التكييف.',
     category: 'Circuit Breakers',
-    imageSlug: 'breaker-32a',
   },
   {
     sku: 'CBL-25-100',
@@ -211,7 +200,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'Single-core copper cable insulated with PVC, 2.5mm², 100 m roll.',
     descriptionAr: 'سلك نحاس أحادي القلب معزول بـ PVC، 2.5 مم²، لفّة 100 متر.',
     category: 'Cables & Wires',
-    imageSlug: 'cable-2-5',
   },
   {
     sku: 'CBL-15-100',
@@ -228,7 +216,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
       'Single-core copper cable insulated with PVC, 1.5mm², 100 m roll. For lighting circuits.',
     descriptionAr: 'سلك نحاس أحادي القلب معزول بـ PVC، 1.5 مم²، لفّة 100 متر. لدارات الإنارة.',
     category: 'Cables & Wires',
-    imageSlug: 'cable-1-5',
   },
   {
     sku: 'LEG-2G-1W',
@@ -244,7 +231,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'Two-gang one-way wall switch with white plate, 10A.',
     descriptionAr: 'مفتاح حائط بضغطتين واتجاه واحد مع واجهة بيضاء، 10 أمبير.',
     category: 'Switches & Sockets',
-    imageSlug: 'wall-switch',
   },
   {
     sku: 'SKT-SCH-16',
@@ -260,7 +246,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'Earthed Schuko socket 16A, German standard, with mounting plate.',
     descriptionAr: 'مقبس مؤرَّض 16 أمبير، معيار ألماني، مع واجهة تثبيت.',
     category: 'Switches & Sockets',
-    imageSlug: 'wall-socket',
   },
   {
     sku: 'LED-BAT-36',
@@ -278,7 +263,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     descriptionAr:
       'كشاف LED بقدرة 36 واط، 120 سم، أبيض محايد 4000K. يغني عن وحدة فلورسنت 2×36 واط.',
     category: 'Lighting',
-    imageSlug: 'led-batten',
   },
   {
     sku: 'LED-E27-12',
@@ -296,7 +280,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     descriptionAr:
       'لمبة LED بقدرة 12 واط، قاعدة E27، ضوء نهاري 6500K. بديل مباشر للامبة متوهجة 100 واط.',
     category: 'Lighting',
-    imageSlug: 'led-bulb',
   },
   {
     sku: 'TAP-PVC-BK',
@@ -312,7 +295,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'Self-adhesive PVC electrical insulation tape, 19 mm × 20 m, black.',
     descriptionAr: 'شريط عازل كهربائي لاصق من PVC، 19 مم × 20 م، أسود.',
     category: 'Tools & Accessories',
-    imageSlug: 'pvc-tape',
   },
   {
     sku: 'CLP-25-100',
@@ -327,7 +309,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'Plastic nail-in cable clips for 2.5mm² cable, box of 100.',
     descriptionAr: 'مشابك بلاستيكية لكابلات 2.5 مم²، بالتسمير، علبة 100.',
     category: 'Tools & Accessories',
-    imageSlug: 'cable-clips',
   },
   {
     sku: 'PLM-BM-01',
@@ -343,7 +324,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'Single-lever basin mixer, polished chrome, with pop-up waste.',
     descriptionAr: 'خلاط مغسلة بذراع واحد، كروم مصقول، مع سيفون منبثق.',
     category: 'Plumbing & Sanitary',
-    imageSlug: 'basin-mixer',
   },
   {
     sku: 'PLM-BV-12',
@@ -358,7 +338,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'Full-bore brass ball valve, 1/2 inch, female thread, lever handle.',
     descriptionAr: 'صمام كروي نحاسي مفتوح بالكامل، 1/2 إنش، سنّ أنثوي، بمقبض رافعة.',
     category: 'Plumbing & Sanitary',
-    imageSlug: 'ball-valve',
   },
   {
     sku: 'PLM-PPR-20',
@@ -373,7 +352,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'PPR pipe for hot and cold water, 20 mm diameter, 4 m length.',
     descriptionAr: 'أنبوب PPR للماء الساخن والبارد، قطر 20 مم، طول 4 أمتار.',
     category: 'Plumbing & Sanitary',
-    imageSlug: 'ppr-pipe',
   },
   {
     sku: 'PLM-HOSE-40',
@@ -388,7 +366,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description: 'Stainless-steel braided flexible hose, 1/2 inch × 1/2 inch, 40 cm.',
     descriptionAr: 'خرطوم مرن مجدول من الفولاذ المقاوم للصدأ، 1/2 إنش × 1/2 إنش، 40 سم.',
     category: 'Plumbing & Sanitary',
-    imageSlug: 'braided-hose',
   },
   // The four below exist for their *names* as much as their prices: a long name
   // and a long description are what break a table cell, a card and a WhatsApp
@@ -410,7 +387,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
       'قاطع تفاضلي (RCD) رباعي المسارات، 40 أمبير، حساسية 30 ميلي أمبير، يحمي الأشخاص من ' +
       'التسرب الأرضي والصدمة الكهربائية في الدارات التي تتغذى على أكثر من دائرة فرعية.',
     category: 'Circuit Breakers',
-    imageSlug: 'rcd-breaker',
   },
   {
     sku: 'SKT-SCH-2G-IP44',
@@ -429,7 +405,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
       'مقبس مزدوج مؤرَّض 16 أمبير مع غطاء واقٍ بدرجة حماية IP44. للحمّامات والمطابخ ' +
       'والشرفات والأماكن المكشوفة من الرذاذ.',
     category: 'Switches & Sockets',
-    imageSlug: 'outdoor-socket',
   },
   {
     sku: 'LED-FLD-50-IP65',
@@ -448,7 +423,6 @@ const SEED_PRODUCTS: SeedProduct[] = [
       'كشاف ليد (فلود) بقدرة 50 واط، ضوء أبيض 6500K، بدرجة حماية IP65 ضد الماء والغبار، ' +
       'بجسم من الألمنيوم المصبوب وزجاج مقاوم للصدمات. لساحات البناء ومداخل المتاجر.',
     category: 'Lighting',
-    imageSlug: 'led-floodlight',
   },
   {
     sku: 'PLM-SHW-THERM',
@@ -467,24 +441,8 @@ const SEED_PRODUCTS: SeedProduct[] = [
       'طقم خلاط دش حراري كروم مصقول، مع صمّام تحكّم في الحرارة وأمن ضد الحرق، وعمود غسّال ' +
       'بارتفاع متغيّر وذراع دش ومبدّل أوضاع. يشمل خراطيم التوصيل ووصلات التثبيت.',
     category: 'Plumbing & Sanitary',
-    imageSlug: 'shower-mixer',
   },
 ];
-
-/**
- * Public base URL of the storefront, where the demo product photos are served.
- *
- * The photos live in the frontend (`public/demo/products/`) and are referenced by
- * absolute URL — the API never serves image files itself. Overridable so a
- * different demo host or port can be used without touching this file.
- */
-const DEMO_PUBLIC_URL = (process.env.DEMO_PUBLIC_URL ?? 'http://localhost:3000').replace(
-  /\/+$/,
-  '',
-);
-
-/** Where the frontend serves the demo photos from, for the missing-file warning. */
-const DEMO_PRODUCTS_DIR = resolve(__dirname, '../../frontend/public/demo/products');
 
 /** Dates relative to now, so the sample history always looks recent. */
 function daysAgo(days: number, hour = 10): Date {
@@ -606,11 +564,9 @@ async function seed(): Promise<void> {
     }
     logger.log(`${suppliers.length} suppliers created`);
 
-    // ── Products, each with the stock already on the shelf and one demo photo ─
+    // ── Products and opening inventory ────────────────────────────────────────
     const productsService = app.get(ProductsService);
     const productIdBySku = new Map<string, string>();
-    let imagesAttached = 0;
-    const missingImages: string[] = [];
 
     for (const product of SEED_PRODUCTS) {
       const created = await productsService.create({
@@ -630,30 +586,9 @@ async function seed(): Promise<void> {
       });
 
       productIdBySku.set(product.sku, created.id);
-
-      // The demo photo is served by the storefront, not by this API. The URL is
-      // stored even when the file has not been downloaded yet — a missing file is
-      // a cosmetic gap on the storefront, not a reason to leave products photoless.
-      const fileName = `${product.imageSlug}.jpg`;
-      if (!existsSync(resolve(DEMO_PRODUCTS_DIR, fileName))) {
-        missingImages.push(fileName);
-      }
-
-      await productsService.addImage(created.id, {
-        imageUrl: `${DEMO_PUBLIC_URL}/demo/products/${fileName}`,
-        isPrimary: true,
-      });
-      imagesAttached += 1;
     }
 
     logger.log(`${productIdBySku.size} products created with opening stock movements`);
-    logger.log(`${imagesAttached} product images attached (primary, one per product)`);
-    if (missingImages.length > 0) {
-      logger.warn(
-        `Demo photo file(s) not found yet in ${DEMO_PRODUCTS_DIR}: ${missingImages.join(', ')}. ` +
-          'The image URLs were still seeded; the storefront will show them once the files exist.',
-      );
-    }
 
     // ── Purchases: stock in, weighted average cost recalculated ───────────────
     const purchasesService = app.get(PurchasesService);

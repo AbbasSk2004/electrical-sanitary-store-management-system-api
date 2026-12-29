@@ -100,11 +100,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
                     AND conname = 'products_stock_nonnegative' AND contype = 'c' AND convalidated)
         AND EXISTS (SELECT FROM pg_constraint WHERE conrelid = to_regclass('public.stock_requests')
                     AND conname = 'stock_requests_pkey' AND contype = 'p')
+        AND EXISTS (SELECT FROM pg_index WHERE indrelid = to_regclass('public.expense_categories')
+                    AND indexrelid = to_regclass('public.expense_categories_display_name_key')
+                    AND indisunique AND indisvalid)
         AS ready
     `;
     if (!schema?.ready) {
       throw new Error(
-        'Store schema is missing required PostgreSQL 18 catalog or inventory safeguards. ' +
+        'Store schema is missing required PostgreSQL 18 catalog, expense or inventory safeguards. ' +
           'Check migration status and the release guide before starting this API.',
       );
     }
